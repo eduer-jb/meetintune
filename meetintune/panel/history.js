@@ -36,6 +36,8 @@ const tokenDetail = (tokens) => t('Input {input} · Read from cache {cached} · 
   { input: wholeNumber(tokens.input), cached: wholeNumber(tokens.cached), output: wholeNumber(tokens.output) });
 
 function appendInline(container, text) {
+  // A Markdown link shows its text alone: the source already has its own line, and nothing in an answer is clickable.
+  text = text.replace(/`[^`\n]+`|(?<![!\w])\[([^\]\n]+)\]\([^()\s]*\)/g, (found, label) => label ?? found);
   for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       const code = document.createElement('code');
@@ -179,7 +181,10 @@ class QuestionHistory {
   }
 
   update(card, question) {
-    if (card.question?.status === question.status) return;
+    // The whole question and not only its status: asked again, it may fail the same way for another reason.
+    const shown = JSON.stringify(question);
+    if (card.shown === shown) return;
+    card.shown = shown;
     card.question = question;
     const element = card.element;
     const status = element.querySelector('.question-status');
@@ -216,10 +221,11 @@ class QuestionHistory {
       if (suggestion?.lang) part.lang = suggestion.lang;
       else part.removeAttribute('lang');
     }
-    // A finished question can be continued in the agent, answered or not; one not asked yet can be asked.
+    // A finished question can be continued in the agent, answered or not; one without an answer can be asked, or asked again.
     const waiting = ['held', 'detected'].includes(question.status);
-    element.querySelector('.answer-tools').hidden = !waiting && !['answered', 'no_answer', 'timeout', 'error'].includes(question.status);
-    element.querySelector('.ask').hidden = !waiting;
+    const unanswered = ['no_answer', 'timeout', 'error'].includes(question.status);
+    element.querySelector('.answer-tools').hidden = !waiting && !unanswered && question.status !== 'answered';
+    element.querySelector('.ask').hidden = !waiting && !unanswered;
     element.querySelector('.follow').hidden = waiting;
     element.querySelector('.evidence').hidden = element.querySelector('.copy').hidden = !suggestion;
     element.querySelector('.answer-content').hidden = !suggestion;

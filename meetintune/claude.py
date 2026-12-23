@@ -1,9 +1,9 @@
 import json
 import os
-import subprocess
 
-from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reply_from, request_for, spent
+from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, redact, reply_from, request_for, spent
 from .i18n import t
+from .system import run_agent
 
 
 # Tools by the sources of the session. The web is the search engine alone: without WebFetch the agent cannot
@@ -50,14 +50,15 @@ class Claude:
             command.extend(['--model', self.model])
         env = os.environ.copy()
         env.pop('CLAUDECODE', None)
-        run = subprocess.run(command, input=request_for(context, question), text=True, capture_output=True,
-                             cwd=context.workspace, timeout=TIMEOUT, env=env)
+        run = run_agent(command, given=request_for(context, question),
+                        cwd=context.workspace, timeout=TIMEOUT, env=env)
         response = tokens = None
         try:
             response = json.loads(run.stdout)
             tokens = read_tokens(response)
             if run.returncode or response.get('is_error'):
-                raise ValueError(t('Invalid result'))
+                # With an error, `result` says it in words: an expired login, the usage limit.
+                raise ValueError(redact(str(response.get('result') or ''))[:200] or reason_from(run) or t('Invalid result'))
             return reply_from(response['structured_output'], question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             reason = response.get('subtype') if isinstance(response, dict) else None

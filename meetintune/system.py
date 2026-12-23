@@ -3,6 +3,7 @@ import os
 import platform
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import webbrowser
@@ -28,6 +29,47 @@ def powershell_environment(environ=None):
     for key in [key for key in environ if key.upper() == 'PSMODULEPATH']:
         del environ[key]
     return environ
+
+
+RUNNING = set()
+
+
+def run_agent(command, given=None, stdin=None, cwd=None, timeout=None, env=None):
+    """Runs an agent and returns its output. On a timeout it stops the agent and every program the agent started.
+
+    `subprocess.run` only stops the first program: an agent launched by a wrapper would keep spending in the background.
+    """
+    apart = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if NAME == 'windows' else {'start_new_session': True}
+    # A stray byte in the output does not lose the whole answer.
+    with subprocess.Popen(command, stdin=stdin if given is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, cwd=cwd, env=env, encoding='utf-8', errors='replace', **apart) as process:
+        RUNNING.add(process)
+        try:
+            output, errors = process.communicate(given, timeout=timeout)
+        except BaseException:
+            stop_tree(process)
+            raise
+        finally:
+            RUNNING.discard(process)
+    return subprocess.CompletedProcess(command, process.returncode, output, errors)
+
+
+def stop_tree(process):
+    try:
+        if NAME == 'windows':
+            taskkill = Path(os.environ.get('SystemRoot') or 'C:/Windows') / 'System32/taskkill.exe'
+            subprocess.run([str(taskkill), '/T', '/F', '/PID', str(process.pid)], capture_output=True, timeout=10)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass  # It had already ended.
+    process.kill()
+
+
+def stop_agents():
+    """Closing the panel leaves no query running: in their own group, Ctrl+C does not reach the agents."""
+    for process in list(RUNNING):
+        stop_tree(process)
 
 
 PREVIOUS = 'Sintonia'  # The data folder before the project was renamed.

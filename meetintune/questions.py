@@ -13,7 +13,7 @@ INTERROGATIVE = re.compile(
     r'^(?:y\s+)?(?:(?:a|de|en|con|para|por|sobre)\s+)?'
     r'(?:qué|cuál(?:es)?|cuánt[oa]s?|cuándo|dónde|adónde|cómo|quién(?:es)?)\b'
     r'|^(?:y\s+)?(?:(?:en|a|de|para|por) que\s|qu[eé]\s+(?:cambia|afecta|pasa|efecto|impacto|falta|ocurre|hace)\b)'
-    r'|^(?:y\s+)?(?:alguien\s+sabe|saben\s+si|podr[ií]as?\s+(?:decirme|explicar|confirmar)|'
+    r'|^(?:y\s+)?(?:alguien\s+(?:sabe|(?:me|nos)\s+puede\s+(?:decir|explicar|confirmar))|saben?s?\s+si|me\s+pregunto\s+si|podr[ií]as?\s+(?:decirme|explicar|confirmar)|'
     r'me\s+puedes?\s+(?:decir|explicar|confirmar)|quisiera\s+saber|quer[ií]a\s+preguntar)\b'
     # Indirect question: "quisiéramos saber a qué hora…", "es importante saber qué jobs…".
     r'|^(?:y\s+)?(?:quisi[eé]ra(?:mos)?|queremos|quiero|necesit(?:o|amos)|(?:me|nos)\s+gustar[ií]a|'
@@ -70,6 +70,10 @@ DECLARATIVE_EN = re.compile(r'^(?:when|where|while|how|what|why|who)\b[^,]+,\s+\
                             r'|^(?:what|how|where|when|why)\s+(?:we|i|you|they|it|he|she|this|that)\b', re.IGNORECASE)
 
 
+# Two words are enough when the first is the verb of a yes-or-no question: "¿Usamos Redis?", "¿Hay tests?".
+SHORT = re.compile(r'^(?:hay|usamos|usan|tenemos|tienen|existe|existen|est[aá]|est[aá]n)\s+[\wáéíóúñü-]{3,}$', re.IGNORECASE)
+
+
 class Rules:
     """Rules of a language to recognize a question and to write it."""
 
@@ -80,7 +84,8 @@ class Rules:
     def body(self, fragment, marked):
         body = self.lead_in.sub('', fragment.partition('?')[0]).strip(' .,!…')
         # One or two words ("¿Qué?", "¿Cómo así?") are not enough to query the project and usually come from noise.
-        if len(body.split()) < MIN_WORDS and not self.incomplete.search(body) and not self.general_opening.match(body):
+        short = '?' in fragment and SHORT.match(body) and not lacks_a_subject(body)
+        if len(body.split()) < MIN_WORDS and not short and not self.incomplete.search(body) and not self.general_opening.match(body):
             return None
         if marked or '?' in fragment or (self.interrogative.match(body) and not self.declarative.match(body)):
             return body

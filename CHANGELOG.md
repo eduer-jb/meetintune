@@ -2,6 +2,27 @@
 
 Versions follow [SemVer](https://semver.org/). While it is 0.x, a minor version may change behavior.
 
+## Unreleased
+
+- A sessions file that cannot be read is never saved over: a copy is set aside even when its text is damaged, and if no copy can be made the file stays as it was.
+- A session whose folder is missing for a while, such as one on an external disk, keeps its context and opens it again when the folder is back.
+- **Ask** also appears on a question that failed, timed out or got no evidence, to ask it again.
+- When a query runs out of time, or the panel closes, the agent stops with every program it started. It used to keep running, and spending, in the background.
+- If the graphics card fails, Whisper transcribes the phrase without it instead of losing it.
+- **Meeting audio** keeps the chosen device while it is unplugged, does not choose the microphone on its own as the audio of the call, and asks for a device before listening instead of opening the tab picker.
+- Listening does not start if you stopped sharing the call while the browser asked for the microphone.
+- **Codex no longer searches the web with "Folder only".** Its search is on by default and the panel did not turn it off. The apps and plugins of the ChatGPT account and the browser are off in every query too.
+- Copilot's own web search and page reader are taken away in its queries; only opening addresses was denied before.
+- **Codex can search the web** with "Folder and web" (an index of pages, without opening live addresses) and "Web only" (live results, without access to files).
+- Antigravity answers again from the folder: its current version cannot search without the terminal, so the panel searches for it and hands over the related files, without secret files or links.
+- When an agent fails, the card says the reason the agent gave, such as a usage limit, and not only to check its login.
+- An answer from Copilot or OpenCode is no longer lost because the agent left out a field of the format or wrote text around it.
+- The card says when the agent or the folder is gone. A question repeated while there is no agent is listed once.
+- "¿Usamos Redis?", "¿Hay tests?" and other two-word questions with a subject are detected in Spanish.
+- The summary of a session shows the HTML of an answer as text, so opening it fetches nothing.
+- Hugging Face, Google and Discord credentials are hidden too, and names such as `foreign_key` or `cache_key` no longer hide the column next to them.
+- `http://localhost:8767` leads to the panel, and an invalid request or port gets a clear message.
+
 ## 0.5.0 — 2026-12-21
 
 - **Meeting audio** chooses where the call comes from: **Browser tab** (Chrome, Edge, Brave and other Chromium-based browsers), or **Audio device**, a device that carries the call. With a virtual audio device (BlackHole on macOS, VB-CABLE on Windows, the output monitor on Linux) the meeting is heard in any browser, Firefox and Safari included, and from desktop Zoom or Teams. The device list puts the virtual ones first and chooses one on its own; the panel shows the steps for each system.

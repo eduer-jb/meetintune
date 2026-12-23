@@ -6,8 +6,9 @@ import tempfile
 from pathlib import Path
 
 from .context import escaping_link
-from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, count, parse_object, reply_from, request_for, spent
+from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, count, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
+from .system import run_agent
 
 
 # OpenCode edits, runs commands and reads outside the folder if nothing stops it, and only takes rules from
@@ -104,12 +105,12 @@ class OpenCode:
             if self.model:
                 command.extend(['--model', self.model])
             command.append(f'{INSTRUCTIONS}\n{AS_JSON}\n\n{request_for(context, question)}')
-            run = subprocess.run(command, stdin=subprocess.DEVNULL, text=True, capture_output=True,
-                                 cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
+            run = run_agent(command, stdin=subprocess.DEVNULL,
+                            cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
         text, tokens = read_events(run.stdout)
         try:
             if run.returncode:
-                raise ValueError(t('Invalid result'))
+                raise ValueError(reason_from(run) or t('Invalid result'))
             return reply_from(parse_object(text), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('OpenCode did not answer correctly (code {code}, {error}). '

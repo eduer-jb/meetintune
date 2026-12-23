@@ -4,14 +4,17 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, parse_object, reply_from, request_for, spent
+from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, parse_object, reason_from, reply_from, request_for, spent
 from .context import brought_extensions
 from .i18n import t
+from .system import run_agent
 
 
 # Copilot edits files and runs commands if it is allowed to. The deny rules hold only for the query
 # and beat any saved permission. Without a terminal, what would ask for approval (like reading outside the folder) is denied.
+# The rules for addresses do not mention searches, which have none: the search tool is taken away.
 READ_ONLY = ['--deny-tool', 'shell', '--deny-tool', 'write', '--deny-tool', 'memory', '--deny-url', '*',
+             '--excluded-tools', 'web_fetch', 'web_search',
              '--disable-builtin-mcps', '--disallow-temp-dir', '--no-ask-user']
 
 # It would approve every tool and trust the folder without asking, whatever the rules of the query say.
@@ -50,12 +53,12 @@ class Copilot:
                        '--usage-output-file', str(usage)]
             if self.model:
                 command.extend(['--model', self.model])
-            run = subprocess.run(command, stdin=subprocess.DEVNULL, text=True, capture_output=True,
-                                 cwd=context.workspace, timeout=TIMEOUT, env=environment)
+            run = run_agent(command, stdin=subprocess.DEVNULL,
+                            cwd=context.workspace, timeout=TIMEOUT, env=environment)
             tokens = read_tokens(usage)
         try:
             if run.returncode:
-                raise ValueError(t('Invalid result'))
+                raise ValueError(reason_from(run) or t('Invalid result'))
             return reply_from(parse_object(final_message(run.stdout)), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('Copilot did not answer correctly (code {code}, {error}). '

@@ -62,7 +62,7 @@ class Parakeet:
                 command = [self.executable, f'--encoder={self.model / FILES[0]}', f'--decoder={self.model / FILES[1]}',
                            f'--joiner={self.model / FILES[2]}', f'--tokens={self.model / FILES[3]}',
                            '--model-type=nemo_transducer', '--num-threads=4', str(wav)]
-                run = subprocess.run(command, check=True, capture_output=True, text=True, timeout=25)
+                run = subprocess.run(command, check=True, capture_output=True, encoding='utf-8', errors='replace', timeout=25)
             return read_text(run.stdout)[:1500]
         except (OSError, subprocess.SubprocessError) as error:
             raise RuntimeError(t('Parakeet could not transcribe the last audio chunk.')) from error

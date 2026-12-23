@@ -24,6 +24,9 @@ NO_CONTEXT = N_('This session has no saved context: questions are detected but n
 
 # Seconds during which a "no evidence" is reused for the same question in the same context.
 NO_ANSWER_LASTS = 600
+# What the person can send to the agent by hand: what was not asked, and what got no answer.
+ASKABLE = ('held', 'detected', 'no_answer', 'timeout', 'error')
+
 
 class Meeting:
     """State of the listening and of the sessions. Each session keeps its context and its history."""
@@ -119,6 +122,7 @@ class Meeting:
             self.require_idle_locked()
             if session_id not in self.sessions:
                 raise ValueError(t('The session no longer exists.'))
+            self.sessions[session_id].reopen()  # Its disk may be connected again.
             self.activate_locked(self.sessions[session_id])
             return self.snapshot_locked()
 
@@ -145,7 +149,7 @@ class Meeting:
             if context.sources != 'folder' and not getattr(agent, 'web', False):
                 raise ValueError(t('{agent} cannot search the web from the panel yet. '
                                    'Choose "Folder only" or another agent.', agent=agent.name))
-            self.session.context = context
+            self.session.context, self.session.missing = context, None
             self.message = ''
             self.persist_locked()
             return self.snapshot_locked()
@@ -183,14 +187,16 @@ class Meeting:
             return filename(session), markdown(session)
 
     def ask(self, question_id):
-        """Asks by hand a question the panel left unasked."""
+        """Asks by hand a question the panel left unasked, or asks again one that got no answer."""
         with self.lock:
             question = self.questions.get(question_id)
-            if not question or question.status not in ('held', 'detected'):
+            if not question or question.status not in ASKABLE:
                 raise ValueError(t('That question is no longer waiting to be asked.'))
             if not self.agent_locked():
                 raise ValueError(self.missing_locked())
             question.status, question.agent = 'queued', self.context.agent
+            question.note, question.translation, question.needs_permission = '', '', False
+            self.message = ''
             self.pending.append((question, self.session, self.context))
             self.persist_locked()
             return self.snapshot_locked()
@@ -307,7 +313,7 @@ class Meeting:
         self.message = message
         try:
             self.capture.stop()
-        except (OSError, ValueError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             self.message += ' ' + t('Check the recording in Meeting Transcriber.')
 
     def follow(self):
@@ -347,8 +353,11 @@ class Meeting:
         # A question already waiting for its query or its "Ask" button does not add another card when repeated.
         if any(question.status in ('queued', 'processing', 'held') for question in same):
             return
-        self.last_text = text
         ready = bool(self.agent_locked())
+        # Without an agent there is nothing new to do with a question already on the list.
+        if not ready and any(question.status == 'detected' for question in same):
+            return
+        self.last_text = text
         # A filler or a question without a subject is not asked on its own: it stays in the list with its "Ask" button.
         held = lacks_a_subject(text)
         question = Question(self.next_question, text, time.time(), 'held' if held else 'queued' if ready else 'detected',
@@ -398,6 +407,10 @@ class Meeting:
             print(t('Question {id} got no answer: {error}', id=question.id, error=error), file=sys.stderr, flush=True)
             if isinstance(error, RuntimeError):
                 note = str(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
+            elif not context.workspace.is_dir():
+                note = t('The context folder does not exist.')
+            elif isinstance(error, FileNotFoundError):
+                note = t(NO_AGENT)  # It was uninstalled while the panel was open.
         finally:
             with self.lock:
                 self.reviewing.discard(question.id)

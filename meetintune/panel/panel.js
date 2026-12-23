@@ -487,6 +487,9 @@ function listen(mode) {
   return run(async () => {
     write('speech-text', '');
     if (!microphoneReady) throw new Error(t('Local Whisper is not available yet. Check the model installation.'));
+    if (mode === 'meeting' && fromDevice() && !chosenInput()) {
+      throw new Error(t('Choose the device that carries the call. Your microphone is added on its own.'));
+    }
     await saveFormIfChanged();
     state = await api('/api/listen', { action: 'start', source: 'microphone' });
     micGeneration = state.generation;
@@ -707,6 +710,7 @@ function chosenInput() {
 
 // The names of the inputs appear once the browser allows the microphone; before that, one option asks for it.
 async function listInputs(ask = false) {
+  renderMeetingInput();  // The browser may take a while to list the devices: the hint does not wait for it.
   const media = navigator.mediaDevices;
   if (!media?.enumerateDevices) return renderMeetingInput();
   if (ask) {
@@ -725,15 +729,19 @@ async function listInputs(ask = false) {
   const options = [];
   if (named) {
     for (const device of inputs) options.push(new Option(device.label || t('Unnamed input'), device.deviceId));
+    // Unplugged for a moment, the chosen device stays chosen: changing it on its own would leave the call unheard.
+    if (saved && !inputs.some((device) => device.deviceId === saved)) options.push(new Option(t('The input chosen before'), saved));
   } else {
     if (saved) options.push(new Option(t('The input chosen before'), saved));
     options.push(new Option(t('Show the audio inputs of this computer…'), ASK_INPUTS));
   }
   meetingInput.replaceChildren(...options);
   const virtual = inputs.find((device) => VIRTUAL.test(device.label));
-  meetingInput.value = options.some((option) => option.value === saved) ? saved
-    : virtual ? virtual.deviceId : options[0]?.value ?? '';
-  if (fromDevice()) saveInput(chosenInput());
+  // Without a virtual device nothing is chosen: the first input is usually the microphone, which does not carry the call.
+  if (saved) meetingInput.value = saved;
+  else if (virtual) meetingInput.value = virtual.deviceId;
+  else if (named) meetingInput.selectedIndex = -1;
+  if (fromDevice() && chosenInput()) saveInput(chosenInput());
   renderMeetingInput();
 }
 

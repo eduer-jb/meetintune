@@ -91,8 +91,15 @@ class Entry:
         return {'key': self.key}
 
 
+class PanelServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Stopping in the middle of a phrase closes the connection: it is not a failure worth a traceback.
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
+
 def serve(meeting, port, whisper, log_phrases=False, key=None, entry=None):
-    return ThreadingHTTPServer(('127.0.0.1', port), handler_for(meeting, whisper, log_phrases, key, entry))
+    return PanelServer(('127.0.0.1', port), handler_for(meeting, whisper, log_phrases, key, entry))
 
 
 def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
@@ -138,12 +145,19 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             self.speak()
             # Another page cannot ask for panel data or force a download: the browser declares the origin.
             foreign = self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none')
-            if not self.valid_host() or (foreign and self.path.startswith('/api/')):
+            page = self.path.partition('?')[0]
+            if page == '/' and self.headers.get('Host') == f'localhost:{self.server.server_port}':
+                # Same computer, another name: the key and the microphone permission belong to the address with numbers.
+                self.send_response(302)
+                self.send_header('Location', f'http://127.0.0.1:{self.server.server_port}/')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            elif not self.valid_host() or (foreign and self.path.startswith('/api/')):
                 self.send_error(403)
             elif self.path.startswith('/api/') and not self.has_key():
                 self.json_reply({'error': t(NO_KEY)}, 401)
-            elif self.path in ASSETS:
-                name, kind = ASSETS[self.path]
+            elif page in ASSETS:
+                name, kind = ASSETS[page]
                 self.reply((ROOT / name).read_bytes(), kind)
             elif self.path == '/api/status':
                 self.json_reply({**meeting.snapshot(), 'microphoneReady': whisper.ready, 'transcription': whisper.status(),
@@ -177,7 +191,10 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                     return self.transcribe_audio(count)
                 if not 0 < count <= 10000 or self.headers.get_content_type() != 'application/json':
                     raise ValueError(t('Invalid request.'))
-                values = json.loads(self.rfile.read(count))
+                try:
+                    values = json.loads(self.rfile.read(count))
+                except (ValueError, RecursionError):
+                    raise ValueError(t('Invalid request.')) from None
                 if not isinstance(values, dict):
                     raise ValueError(t('Invalid request.'))
                 if self.path == '/api/enter':
@@ -188,7 +205,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                     self.json_reply(self.change_sessions(values))
                 elif self.path == '/api/questions':
                     action = values.get('action')
-                    if action not in ('delete', 'open', 'ask') or not isinstance(values.get('id'), int):
+                    if action not in ('delete', 'open', 'ask') or type(values.get('id')) is not int:
                         raise ValueError(t('Invalid request.'))
                     if action == 'open':
                         agent, context, question = meeting.follow_up(values['id'])

@@ -79,9 +79,13 @@ class Whisper:
                     command.extend(['--prompt', prompt])
                 if self.vad.is_file():
                     command.extend(['--vad', '-vm', str(self.vad)])
-                subprocess.run(command, check=True, capture_output=True, timeout=25)
+                try:
+                    subprocess.run(command, check=True, capture_output=True, timeout=25)
+                except subprocess.CalledProcessError:
+                    # Without free memory on the graphics card Whisper closes: the phrase is transcribed without the card.
+                    subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25)
                 written = output.with_suffix('.txt')
-                text = written.read_text().strip()[:1500] if written.is_file() else ''
+                text = written.read_text(encoding='utf-8', errors='replace').strip()[:1500] if written.is_file() else ''
                 return '' if echoes_vocabulary(text, prompt) else text
         except (OSError, subprocess.SubprocessError) as error:
             raise RuntimeError(t('Whisper could not transcribe the last audio chunk.')) from error

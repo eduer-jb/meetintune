@@ -41,7 +41,7 @@ def markdown(session, now=None):
     total = sum(session.tokens.values())
     if total:
         facts.append(t('{total} tokens', total=f'{total:,}'.replace(',', t(THOUSANDS))))
-    parts = [f'# {one_line(session.name)}', ' · '.join(facts)]
+    parts = [f'# {without_images(one_line(session.name))}', ' · '.join(facts)]
     if not questions:
         parts.append(t('This session has no questions yet.'))
     for number, question in enumerate(questions, 1):
@@ -52,23 +52,23 @@ def markdown(session, now=None):
 def entry(number, question):
     agent = AGENTS.get(question.agent, question.agent)
     asked = moment(question.captured_at) if question.captured_at else t('No time recorded')
-    parts = [f'## {number}. {one_line(question.text)}', f'{asked} · {agent}']
+    parts = [f'## {number}. {without_images(one_line(question.text))}', f'{asked} · {agent}']
     answer = question.suggestion if question.status == 'answered' else None
     if not answer:
         if question.translation:
-            parts.append(t('Translated question: {question}', question=one_line(question.translation)))
+            parts.append(t('Translated question: {question}', question=without_images(one_line(question.translation))))
         parts.append(t(UNANSWERED.get(question.status, IN_PROGRESS), agent=agent))
         return parts
     if answer.get('original'):
         # The answer was asked for in another language: the heading is the question heard and the translated one goes here.
-        parts.append(t('Translated question: {question}', question=one_line(answer['question'])))
+        parts.append(t('Translated question: {question}', question=without_images(one_line(answer['question']))))
     parts.append(without_images(answer['answer'].strip()))
     if answer.get('source'):
         parts.append(t('Source: {source}', source=code(answer['source'])))
     excerpt = (answer.get('excerpt') or '').strip('\n')
     if excerpt.strip():
         # The fence is longer than any run of backticks in the excerpt, so the excerpt does not cut it.
-        fence = '`' * max(3, 1 + max(map(len, re.findall(r'`+', excerpt)), default=0))
+        fence = '`' * max(3, 1 + longest_backticks(excerpt))
         parts.append(f'{fence}\n{excerpt}\n{fence}')
     return parts
 
@@ -77,15 +77,32 @@ def moment(seconds):
     return time.strftime(t(MOMENT), time.localtime(seconds))
 
 
+# Code within a line, which a viewer shows as it is. An escaped backtick does not open code.
+CODE_SPAN = re.compile(r'(?<![`\\])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)')
+
+
 def without_images(text):
-    """Leaves `![…](…)` as text: a viewer would fetch the image, and tell its address, when the summary is opened."""
-    return text.replace('![', '!\\[')
+    """Leaves `![…](…)` and HTML tags as text: a viewer would fetch what they point to, and tell its address, on opening."""
+    parts, end = [], 0
+    for span in CODE_SPAN.finditer(text):
+        parts += [without_tags(text[end:span.start()]), span.group(0)]
+        end = span.end()
+    return ''.join([*parts, without_tags(text[end:])]).replace('![', '!\\[')
+
+
+def without_tags(text):
+    return re.sub(r'\\*<(?=[A-Za-z/!?])', r'\\<', text)
 
 
 def one_line(text):
     return ' '.join(str(text).split())
 
 
+def longest_backticks(text):
+    return max(map(len, re.findall(r'`+', text)), default=0)
+
+
 def code(text):
     text = one_line(text)
-    return f'`` {text} ``' if '`' in text else f'`{text}`'
+    fence = '`' * (1 + longest_backticks(text))
+    return f'{fence} {text} {fence}' if len(fence) > 1 else f'`{text}`'

@@ -1,5 +1,6 @@
 import argparse
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from .i18n import t
 from .meeting import Meeting
 from .opencode import OpenCode
 from .sessions import Session, SessionStore
-from .system import access_key, find_program, open_url
+from .system import access_key, find_program, open_url, stop_agents
 from .server import Entry, serve
 from .transcriber import Transcriber
 
@@ -35,6 +36,17 @@ def in_utf8():
                                 env={**os.environ, 'PYTHONPATH': path}).returncode)
     except KeyboardInterrupt:
         sys.exit(0)
+
+
+def close_on_signals():
+    """Closing the terminal window or asking the process to end closes the panel like Ctrl+C, without leftovers."""
+    def close(*_signal):
+        raise KeyboardInterrupt
+
+    for name in ('SIGTERM', 'SIGHUP'):
+        number = getattr(signal, name, None)
+        if number and signal.getsignal(number) is signal.SIG_DFL:  # With `nohup`, SIGHUP stays ignored.
+            signal.signal(number, close)
 
 
 def main():
@@ -107,6 +119,7 @@ def main():
     meeting = Meeting(detect(), sessions, active, store.save if store else None, transcript, options.auto_capture,
                       detect)
     meeting.message = initial_message
+    close_on_signals()
     try:
         custom = options.whisper_model.expanduser() if options.whisper_model else None
         with serve(meeting, options.port, Transcriber.local(custom), options.log_phrases, entry.key, entry) as server:
@@ -123,8 +136,9 @@ def main():
             server.serve_forever()
     except KeyboardInterrupt:
         pass
-    except OSError as error:
+    except (OSError, OverflowError) as error:  # OverflowError: a port above 65535.
         parser.exit(1, t('The panel could not be opened on 127.0.0.1:{port}. {error}', port=options.port, error=error) + '\n')
     finally:
         meeting.close()
+        stop_agents()
 

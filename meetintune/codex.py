@@ -1,15 +1,27 @@
 import json
-import subprocess
+import re
 import tempfile
 from pathlib import Path
 
-from .answer import INSTRUCTIONS, SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, reply_from, request_for, spent
+from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, reply_from, request_for, spent
 from .i18n import t
+from .system import run_agent
 
 
 # Codex sometimes answers show=false without opening any file; with this line it searches before giving up.
 SEARCH_FIRST = ('Before setting show=false run at least one search in the folder (for example `rg`) with the '
                 'words of the question and their translations, and read the most related file.')
+
+# Codex searches the web unless told otherwise, and that search runs at OpenAI: no rule of the sandbox stops it.
+# With the folder it reads an index of pages: opening a live address built with content from the folder would take
+# that content out. Without a folder there is nothing to take out, and live results are more recent.
+WEB_SEARCH = {'folder': 'disabled', 'both': 'cached', 'web': 'live'}
+# They reach accounts and pages of the person outside the sandbox too.
+OUTSIDE_TOOLS = ('apps', 'plugins', 'browser_use', 'browser_use_external', 'in_app_browser')
+# Without a folder there is nothing to read on this computer.
+LOCAL_TOOLS = ('shell_tool', 'unified_exec', 'view_image')
+# Codex refuses to start with the name of a tool its version does not have.
+UNKNOWN_TOOL = re.compile(r'unknown configuration field `features\.(\w+)`')
 
 
 # Outside the home folder there are also files unrelated to the project: temporary ones, other disks and what
@@ -43,6 +55,7 @@ def permissions(context, denied=None):
 
 class Codex:
     name = 'Codex'
+    web = True
     effort = 'medium'
 
     def __init__(self, executable, model=None):
@@ -77,16 +90,25 @@ class Codex:
                             '-c', 'default_permissions="meetintune"', '-c', f'permissions.meetintune={permissions(context)}',
                             '-c', 'approval_policy="never"',
                             '-c', f'model_reasoning_effort="{self.effort}"',
+                            '-c', f'web_search="{WEB_SEARCH.get(context.sources, "disabled")}"',
                             '--output-schema', str(schema), '-o', str(answer)])
             if self.model:
                 command.extend(['-m', self.model])
-            command.append('-')
-            run = subprocess.run(command, input=f'{INSTRUCTIONS}\n{SEARCH_FIRST}\n\n{request_for(context, question)}', text=True, capture_output=True,
-                                 cwd=context.workspace, timeout=TIMEOUT)
+            tools = OUTSIDE_TOOLS + (LOCAL_TOOLS if context.sources == 'web' else ())
+            instructions = instructions_for(context) + ('' if context.sources == 'web' else f'\n{SEARCH_FIRST}')
+            while True:
+                off = [part for tool in tools for part in ('-c', f'features.{tool}=false')]
+                run = run_agent([*command, *off, '-'], given=f'{instructions}\n\n{request_for(context, question)}',
+                                cwd=context.workspace, timeout=TIMEOUT)
+                unknown = UNKNOWN_TOOL.search(run.stderr or '') if run.returncode else None
+                if not unknown or unknown.group(1) not in tools:
+                    break
+                # A tool this version does not have needs no turning off; it stopped before making the query.
+                tools = tuple(tool for tool in tools if tool != unknown.group(1))
             tokens = read_tokens(run.stdout)
             try:
                 if run.returncode:
-                    raise ValueError(t('Invalid result'))
+                    raise ValueError(reason_from(run) or t('Invalid result'))
                 return reply_from(json.loads(answer.read_text()), question, tokens)
             except (OSError, KeyError, TypeError, AttributeError, ValueError) as error:
                 raise AgentError(t('Codex did not answer correctly (code {code}, {error}). '

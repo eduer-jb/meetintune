@@ -84,6 +84,8 @@ class Session:
     questions: dict = field(default_factory=dict)
     # Total spent in the session. It is stored apart so it does not drop when a question is deleted.
     tokens: dict = field(default_factory=spent)
+    # The saved context that could not be opened, such as a folder on a disk that is not connected: it is kept as it was.
+    missing: Optional[dict] = None
 
     def spend(self, tokens):
         for key, amount in (tokens or {}).items():
@@ -93,6 +95,20 @@ class Session:
     def new(cls, name, context=None):
         return cls(uuid.uuid4().hex[:12], clean_name(name), context)
 
+    def reopen(self):
+        """Opens the saved context if it can be opened now: its folder may have been moved, or its disk be missing."""
+        saved = self.missing
+        if self.context or not saved:
+            return
+        try:
+            self.context = Context.from_values(saved.get('workspace'), saved.get('session') or None,
+                                               saved.get('project'), saved.get('agent'), saved.get('vocabulary'),
+                                               saved.get('language'), saved.get('sources'),
+                                               allow=saved.get('allow'), reply=saved.get('reply'))
+        except (OSError, ValueError):
+            return  # The session keeps its history and what was saved.
+        self.missing = None
+
     def summary(self):
         return {'id': self.id, 'name': self.name, 'questions': len(self.questions), 'tokens': dict(self.tokens),
                 'agent': self.context.agent if self.context else None,
@@ -101,29 +117,21 @@ class Session:
 
     def stored(self):
         return {'id': self.id, 'name': self.name, 'tokens': self.tokens,
-                'context': self.context.public() if self.context else None,
+                'context': self.context.public() if self.context else self.missing,
                 'questions': [question.stored() for question in self.questions.values()]}
 
     @classmethod
     def from_stored(cls, data):
-        context = None
-        saved = data.get('context')
-        if saved:
-            try:
-                context = Context.from_values(saved.get('workspace'), saved.get('session') or None,
-                                              saved.get('project'), saved.get('agent'), saved.get('vocabulary'),
-                                              saved.get('language'), saved.get('sources'),
-                                              allow=saved.get('allow'), reply=saved.get('reply'))
-            except ValueError:
-                context = None  # The folder was moved or deleted: the session keeps its history.
+        saved = data.get('context') if isinstance(data.get('context'), dict) else None
         questions = []
         for item in data.get('questions', []):
             try:
                 questions.append(Question.from_stored(item))
             except (KeyError, TypeError, AttributeError, ValueError):
                 continue  # An unreadable question does not take the rest of the history with it.
-        session = cls(str(data['id']), clean_name(data['name']), context,
-                      {question.id: question for question in questions})
+        session = cls(str(data['id']), clean_name(data['name']), None,
+                      {question.id: question for question in questions}, missing=saved)
+        session.reopen()
         saved_tokens = clean_tokens(data.get('tokens'))
         for tokens in [saved_tokens] if saved_tokens else [question.tokens for question in questions]:
             session.spend(tokens)
@@ -140,24 +148,30 @@ class SessionStore:
     def __init__(self, path=SESSIONS, legacy=PROFILE):
         self.path = path
         self.legacy = legacy
+        # A file that could not be read nor copied is not saved over: it holds the whole history.
+        self.protected = False
 
     def read(self):
         """Returns (sessions, id of the active session)."""
         try:
-            text = self.path.read_text()
+            content = self.path.read_bytes()
         except FileNotFoundError:
             return self.read_legacy()
+        except OSError:
+            self.protected = True
+            raise
         try:
-            data = json.loads(text)
+            data = json.loads(content.decode('utf-8'))
             sessions = [Session.from_stored(item) for item in data['sessions']]
             return sessions, data.get('active')
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             # The panel is going to save over this file: a copy is set aside first.
             backup = self.path.with_name(f'{self.path.stem}.unreadable-{time.strftime("%Y%m%d-%H%M%S")}{self.path.suffix}')
             try:
-                backup.write_text(text)
+                backup.write_bytes(content)
                 backup.chmod(0o600)
             except OSError:
+                self.protected = True
                 raise ValueError(t('The saved sessions are invalid and a copy could not be set aside: check {path}.',
                                    path=self.path)) from error
             raise ValueError(t('The saved sessions could not be read. A copy was left in {name}, '
@@ -174,12 +188,14 @@ class SessionStore:
         return [session], session.id
 
     def save(self, sessions, active):
+        if self.protected:
+            raise OSError('The sessions file could not be read, so it is not replaced.')
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.parent.name == SUPPORT.name:
             self.path.parent.chmod(0o700)  # It holds questions and answers from meetings.
         path = None
         try:
-            with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False) as handle:
+            with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False, encoding='utf-8') as handle:
                 path = Path(handle.name)
                 json.dump({'active': active, 'sessions': [session.stored() for session in sessions]},
                           handle, ensure_ascii=False)
