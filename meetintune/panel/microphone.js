@@ -61,11 +61,15 @@ class LocalMicrophone {
         // In a meeting, the shared audio is enough to hear the others even without the microphone.
         if (mode !== 'meeting') throw error;
       }
+      // Something stopped the capture while the browser asked for permission.
+      if (!this.audio) throw new Error(t('Audio processing was interrupted. Start listening again.'));
       // The node adds up its inputs: a single queue of sentences for your voice and everyone else's.
       for (const source of [this.stream, this.shared]) {
         if (!source) continue;
         const [track] = source.getAudioTracks();
         const message = source === this.shared ? t('You stopped sharing the meeting audio.') : t('The microphone is no longer available.');
+        // Sharing may have stopped while the browser asked for the microphone, before anyone was watching.
+        if (track.readyState === 'ended') throw new Error(message);
         track.addEventListener('ended', () => this.disconnect(message), { once: true });
         this.audio.createMediaStreamSource(new MediaStream([track])).connect(this.node);
       }

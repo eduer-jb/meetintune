@@ -64,7 +64,8 @@ SECRET = re.compile(
     r'|\b(?:sk|pk|rk)-(?:ant-|proj-|live_|test_)?[A-Za-z0-9_-]{20,}'
     r'|\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|\bwhsec_[A-Za-z0-9]{16,}'
     r'|\bglpat-[A-Za-z0-9_-]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}'
-    r'|\bhooks\.slack\.com/services/[A-Za-z0-9/]+'
+    r'|\bhooks\.slack\.com/services/[A-Za-z0-9/]+|\bdiscord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+'
+    r'|\bhf_[A-Za-z0-9]{30,}|\bya29\.[A-Za-z0-9_-]{20,}'
     r'|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}'
     r'|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}'
     r'|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}'
@@ -75,13 +76,16 @@ SECRET = re.compile(
 NAMED = re.compile(
     r'(?i)\b([A-Z0-9_.-]*(?:secret|token|passw(?:or)?d|contrase[nñ]a|api[_-]?key|apikey|private[_-]?key|access[_-]?key|'
     r'client[_-]?secret|credential|clave)[A-Z0-9_.-]*'
-    r'|(?:[A-Z0-9.-]+_)?(?:pass|pwd)(?:_[A-Z0-9.-]+)?|[A-Z0-9.-]+_(?:auth|key))'
+    r'|(?:[A-Z0-9.-]+_)?(?:pass|pwd)(?:_[A-Z0-9.-]+)?|[A-Z0-9_.-]+_(?:auth|key))'
     r"""([`'"]?\s*(?:=|:|\bes\b|\bis\b|→)\s*[`'"]?)([^\s`'",;]{6,})""")
 SPOKEN = re.compile(r'\b(?:es|is)\b', re.IGNORECASE)
 # "tokens.py:120-135" and "max_tokens = 100000" are a citation and a number, not a credential.
 NUMBERS = re.compile(r'[\d\-–:.,]+')
 # "settings/base.py:12" after the name of a secret is where it lives, not its value.
 CITATION = re.compile(r'[\w./\\-]+\.[A-Za-z]{1,5}(?::\d+(?:[-–]\d+)?)?')
+# Names that end in `key` and hold the name of a column or a field, not a credential.
+STRUCTURAL = re.compile(r'(?i)(?:.*[_.-])?(?:foreign|primary|public|unique|composite|partition|sort|hash|range|shard|cache|'
+                        r'routing|idempotency|natural|surrogate)_key')
 REDACTED = N_('[hidden]')
 
 
@@ -92,7 +96,7 @@ def redact(text):
     def named(found):
         name, separator, value = found.groups()
         digit = any(letter.isdigit() for letter in value)
-        if NUMBERS.fullmatch(value) or CITATION.fullmatch(value):
+        if NUMBERS.fullmatch(value) or CITATION.fullmatch(value) or STRUCTURAL.fullmatch(name):
             secret = False
         elif SPOKEN.search(separator):  # "la clave es …": in a sentence only what looks like a value is hidden.
             secret = digit and any(letter.isalpha() for letter in value) and len(value) >= 8
@@ -181,15 +185,52 @@ def request_for(context, question):
 
 # For the agents that do not take a schema: the answer comes as text and must be the object alone.
 AS_JSON = ('Answer only with a JSON object, with no text around it and no code block, that follows this schema: '
-           + json.dumps(SCHEMA))
+           + json.dumps(SCHEMA) + ' Always write the five fields, show included; without evidence, set show=false and '
+           'leave answer, source and excerpt empty.')
 
 
 def parse_object(text):
-    """Extracts the JSON object from the answer of an agent, even when it comes inside a code block."""
-    start, end = text.find('{'), text.rfind('}')
-    if start < 0 or end < start:
+    """Extracts the JSON object from the answer of an agent, even with text around it or inside a code block.
+
+    With several objects, the last one that looks like an answer counts: an agent may correct itself.
+    """
+    # strict=False: some agents leave a line break as it is inside a text.
+    decoder, found, position = json.JSONDecoder(strict=False), None, text.find('{')
+    while position >= 0:
+        try:
+            value, end = decoder.raw_decode(text, position)
+        except ValueError:
+            end = position + 1
+        else:
+            # Some agents fill in the schema itself and leave the answer under `properties`.
+            inner = value.get('properties')
+            value = inner if isinstance(inner, dict) and 'answer' not in value else value
+            found = value if found is None or 'show' in value or 'answer' in value else found
+        position = text.find('{', end)
+    if found is None:
         raise ValueError(t('The agent did not return a JSON object'))
-    return json.loads(text[start:end + 1])
+    return found
+
+
+TERMINAL_CODES = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
+
+
+def reason_from(run):
+    """What the agent said on failing, for the card: its error event or, without one, its last line of errors."""
+    said = ''
+    for line in run.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and ('error' in str(event.get('type')) or event.get('type') == 'turn.failed'):
+            for part in (event, event.get('error'), event.get('data')):
+                message = part.get('message') if isinstance(part, dict) else None
+                said = message if isinstance(message, str) and message.strip() else said
+    lines = [line.strip() for line in TERMINAL_CODES.sub('', run.stderr or '').splitlines() if line.strip()]
+    # Advice usually follows the error: the line that names it says more than the last one.
+    named = [line for line in lines if re.match(r'(?:fatal |api )?error\b', line, re.IGNORECASE)]
+    return redact(' '.join((said or (named or lines or [''])[-1]).split()))[:200]
 
 
 def reply_from(output, asked, tokens):
@@ -201,9 +242,15 @@ def reply_from(output, asked, tokens):
 
 def read_answer(output, asked):
     """Returns the answer of the agent, or None if the agent found no evidence."""
-    if not isinstance(output['show'], bool):
+    show = output.get('show')
+    if isinstance(show, str):
+        show = {'true': True, 'false': False}.get(show.strip().lower(), show)
+    if show is None and isinstance(output.get('answer'), str):
+        # An agent without a schema may leave `show` out: whether it wrote an answer says the same.
+        show = bool(output['answer'].strip())
+    if not isinstance(show, bool):
         raise ValueError(t('Invalid result'))
-    if not output['show']:
+    if not show:
         return None
     result = {key: str(output.get(key) or '').strip()[:2000] for key in FIELDS}
     if not result['answer']:

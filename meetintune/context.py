@@ -164,8 +164,12 @@ class Context:
             workspace, name = empty, 'web'
         if not isinstance(workspace, (str, Path)) or not str(workspace).strip():
             raise ValueError(t('Choose a context folder.'))
-        path = Path(workspace).expanduser().resolve()
-        if not path.is_dir():
+        try:
+            path = Path(workspace).expanduser().resolve()
+            found = path.is_dir()
+        except (OSError, RuntimeError, ValueError):  # `~nobody`, a path too long or one with a null character.
+            found = False
+        if not found:
             raise ValueError(t('The context folder does not exist.'))
         home = Path.home().resolve()
         if sources != 'web' and 'broad' not in allow and beyond_a_project(path, home):

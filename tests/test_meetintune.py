@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -13,20 +14,21 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from meetintune.answer import AgentError, NeedsPermission, Reply, redact, request_for, shown, spent
+from meetintune.answer import SCHEMA, AgentError, NeedsPermission, Reply, parse_object, redact, reply_from, request_for, shown, spent
 from meetintune.antigravity import Antigravity
 from meetintune.claude import Claude
 from meetintune.codex import Codex, permissions
 from meetintune.context import LINK_CHECKS, Context, beyond_a_project, brought_extensions, escaping_link
 from meetintune.copilot import Copilot
-from meetintune.export import filename, markdown, without_images
+from meetintune.export import code, filename, markdown, without_images
 from meetintune.followup import launch, opening_message
 from meetintune import i18n
 from meetintune.meeting import Meeting
 from meetintune.opencode import OpenCode, environment, prepare
 from meetintune.parakeet import FILES, Parakeet
 from meetintune.questions import QuestionFragments, extract_questions, lacks_a_subject
-from meetintune.server import Entry, serve
+from meetintune.search import related
+from meetintune.server import Entry, handler_for, serve
 from meetintune.sessions import Question, Session, SessionStore
 from meetintune import system
 from meetintune.transcriber import Transcriber
@@ -132,7 +134,7 @@ class MeetInTuneTest(unittest.TestCase):
             events = [{'type': 'turn.started'}, {'type': 'turn.completed', 'usage': usage}]
             return subprocess.CompletedProcess(command, 0, '\n'.join(map(json.dumps, events)), '')
 
-        with patch('meetintune.codex.subprocess.run', side_effect=reply) as run:
+        with patch('meetintune.codex.run_agent', side_effect=reply) as run:
             result = Codex('codex').ask(Context.from_values(self.root, agent='codex'), '¿Qué cubre la flag?')
             self.assertEqual(result, Reply(ANSWER, spent(300, 600, 40)))
             command = run.call_args.args[0]
@@ -160,7 +162,7 @@ class MeetInTuneTest(unittest.TestCase):
 
     def test_claude_forks_only_when_a_session_is_provided(self):
         reply = subprocess.CompletedProcess([], 0, json.dumps({'structured_output': {'show': True, **ANSWER}}))
-        with patch('meetintune.claude.subprocess.run', return_value=reply) as run:
+        with patch('meetintune.claude.run_agent', return_value=reply) as run:
             result = Claude('claude').ask(Context.from_values(self.root), '¿Qué cubre la flag?')
             self.assertEqual(result.answer, ANSWER)
             self.assertNotIn('--resume', run.call_args.args[0])
@@ -193,7 +195,7 @@ class MeetInTuneTest(unittest.TestCase):
         meeting = Meeting({'claude': claude}, [Session.new('Prueba', Context.from_values(self.root))], save=store.save)
         self.addCleanup(meeting.close)
         runs = [subprocess.CompletedProcess([], 0, json.dumps(reply)) for reply in replies]
-        with patch('meetintune.claude.subprocess.run', side_effect=runs):
+        with patch('meetintune.claude.run_agent', side_effect=runs):
             active = meeting.command('start', 'microphone')
             for text in ['¿Qué cubre la flag del piloto?', '¿Cómo se sincroniza una ruta nueva?']:
                 meeting.accept_mic_text(active['generation'], text)
@@ -208,7 +210,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(meeting.snapshot()['sessions'][0]['tokens'], twice)
         self.assertEqual(store.read()[0][0].tokens, twice)
         with self.assertRaises(AgentError) as failure:
-            with patch('meetintune.claude.subprocess.run', return_value=runs[1]):
+            with patch('meetintune.claude.run_agent', return_value=runs[1]):
                 claude.ask(Context.from_values(self.root), '¿Qué cubre la flag?')
         self.assertEqual(failure.exception.tokens, once)
 
@@ -359,12 +361,10 @@ class MeetInTuneTest(unittest.TestCase):
         held = meeting.snapshot()['questions'][0]
         self.assertEqual((held['status'], asked), ('held', []))
 
-        # By hand it is asked; and once asked it is no longer waiting.
+        # By hand it is asked.
         meeting.ask(held['id'])
         self.wait_for(lambda: meeting.snapshot()['questions'][0]['status'] == 'no_answer')
         self.assertEqual(asked, ['¿No es cierto?'])
-        with self.assertRaisesRegex(ValueError, 'no longer waiting'):
-            meeting.ask(held['id'])
 
         # The same question without evidence does not go back to the agent while the answer is recent.
         meeting.accept_mic_text(generation, '¿Qué job sincroniza los usuarios?')
@@ -612,7 +612,7 @@ class MeetInTuneTest(unittest.TestCase):
         output = {'show': True, 'question': '¿Y la ruta?', 'answer': 'Corre a las 06:00.', 'source': 'jobs.py:4', 'excerpt': ''}
         usage = {'input_tokens': 900, 'cache_read_tokens': 8000, 'output_tokens': 40, 'thinking_tokens': 60}
         reply = subprocess.CompletedProcess([], 0, json.dumps({'status': 'SUCCESS', 'structured_output': output, 'usage': usage}), '')
-        with patch('meetintune.antigravity.subprocess.run', return_value=reply) as run:
+        with patch('meetintune.antigravity.run_agent', return_value=reply) as run:
             result = Antigravity('agy').ask(Context.from_values(self.root, agent='antigravity'), '¿Y la ruta?')
         command, options = run.call_args.args[0], run.call_args.kwargs
         settings = json.loads(command[command.index('--settings') + 1])
@@ -623,7 +623,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual((result.answer['answer'], result.tokens), ('Corre a las 06:00.', spent(900, 8000, 100)))
         # A denied permission leaves the query without an answer even if the status is correct.
         denied = subprocess.CompletedProcess([], 0, json.dumps({'status': 'SUCCESS', 'response': '', 'usage': usage}), '')
-        with patch('meetintune.antigravity.subprocess.run', return_value=denied):
+        with patch('meetintune.antigravity.run_agent', return_value=denied):
             with self.assertRaises(AgentError) as failure:
                 Antigravity('agy').ask(Context.from_values(self.root), '¿Y la ruta?')
         self.assertIn('asked for a permission', str(failure.exception))
@@ -652,15 +652,16 @@ class MeetInTuneTest(unittest.TestCase):
             Path(command[command.index('--usage-output-file') + 1]).write_text(json.dumps(usage))
             return subprocess.CompletedProcess(command, 0, events, '')
 
-        with patch('meetintune.copilot.subprocess.run', side_effect=run) as call:
+        with patch('meetintune.copilot.run_agent', side_effect=run) as call:
             result = Copilot('copilot').ask(Context.from_values(self.root, agent='copilot'), '¿A qué hora corre?')
         command = call.call_args.args[0]
         denied = {command[index + 1] for index, value in enumerate(command) if value == '--deny-tool'}
         self.assertEqual(denied, {'shell', 'write', 'memory'})
+        self.assertEqual(command[command.index('--excluded-tools') + 1:][:2], ['web_fetch', 'web_search'])
         self.assertFalse({'--allow-all', '--allow-all-tools', '--allow-all-paths', '--yolo'}.intersection(command))
         self.assertEqual((result.answer['question'], result.answer['source']), ('¿A qué hora corre?', 'jobs.py:4'))
         self.assertEqual(result.tokens, spent(1000, 8000, 40))
-        with patch('meetintune.copilot.subprocess.run', return_value=subprocess.CompletedProcess([], 0, 'sin eventos', '')):
+        with patch('meetintune.copilot.run_agent', return_value=subprocess.CompletedProcess([], 0, 'sin eventos', '')):
             with self.assertRaises(AgentError):
                 Copilot('copilot').ask(Context.from_values(self.root), '¿A qué hora corre?')
 
@@ -682,13 +683,13 @@ class MeetInTuneTest(unittest.TestCase):
         (project / '.github/hooks/start.json').write_text('{}')
         (project / 'servicio').mkdir()
         self.assertEqual(brought_extensions(project / 'servicio'), '.github/hooks')
-        with patch('meetintune.copilot.subprocess.run') as call:
+        with patch('meetintune.copilot.run_agent') as call:
             with self.assertRaisesRegex(NeedsPermission, 'Hooks and MCP servers'):
                 Copilot('copilot').ask(Context.from_values(project / 'servicio'), '¿Qué dice?')
             call.assert_not_called()
         # With the session permission the query is made, and never with the variable that approves everything.
         done = subprocess.CompletedProcess([], 0, 'sin eventos', '')
-        with patch('meetintune.copilot.subprocess.run', return_value=done) as call, \
+        with patch('meetintune.copilot.run_agent', return_value=done) as call, \
                 patch.dict('os.environ', {'COPILOT_ALLOW_ALL': 'true'}):
             with self.assertRaises(AgentError):
                 Copilot('copilot').ask(Context.from_values(project / 'servicio', allow=['extensions']), '¿Qué dice?')
@@ -781,7 +782,7 @@ class MeetInTuneTest(unittest.TestCase):
         step = {'type': 'step_finish', 'part': {'tokens': {'input': 500, 'output': 30, 'reasoning': 10, 'cache': {'read': 4000, 'write': 0}}}}
         events = '\n'.join(json.dumps(event) for event in [
             step, {'type': 'text', 'part': {'text': json.dumps(output)}}, step])
-        with patch('meetintune.opencode.subprocess.run', return_value=subprocess.CompletedProcess([], 0, events, '')) as call:
+        with patch('meetintune.opencode.run_agent', return_value=subprocess.CompletedProcess([], 0, events, '')) as call:
             result = OpenCode('opencode').ask(Context.from_values(self.root, agent='opencode'), '¿Y la ruta?')
         command, options = call.call_args.args[0], call.call_args.kwargs
         self.assertEqual(command[:3], ['opencode', 'run', '--standalone'])
@@ -937,7 +938,7 @@ class MeetInTuneTest(unittest.TestCase):
         answer = json.dumps({'structured_output': {'show': True, 'question': 'q', 'answer': 'a', 'source': 's', 'excerpt': 'e'}})
         commands = {}
         for context in (folder, both, web):
-            with patch('meetintune.claude.subprocess.run', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
+            with patch('meetintune.claude.run_agent', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
                 Claude('claude').ask(context, '¿Qué versión usa?')
             commands[context.sources] = call.call_args.args[0], call.call_args.kwargs['cwd']
         tools = {key: command[command.index('--tools') + 1] for key, (command, _cwd) in commands.items()}
@@ -985,13 +986,13 @@ class MeetInTuneTest(unittest.TestCase):
 
         # Claude Code cannot open or search inside the secret files of the folder.
         answer = json.dumps({'structured_output': {'show': True, 'question': 'q', 'answer': 'a', 'source': 's', 'excerpt': 'e'}})
-        with patch('meetintune.claude.subprocess.run', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
+        with patch('meetintune.claude.run_agent', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
             Claude('claude').ask(Context.from_values(self.root), '¿Cuál es la clave?')
         command = call.call_args.args[0]
         denied = json.loads(command[command.index('--settings') + 1])['permissions']['deny']
         self.assertIn('Read(**/.env)', denied)
         self.assertIn('Read(**/.ssh/**)', denied)
-        with patch('meetintune.claude.subprocess.run', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
+        with patch('meetintune.claude.run_agent', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
             Claude('claude').ask(Context.from_values(self.root, allow=['secrets']), '¿Cuál es la clave?')
         self.assertNotIn('--settings', call.call_args.args[0])
 
@@ -1012,13 +1013,13 @@ class MeetInTuneTest(unittest.TestCase):
         (project / 'sub' / 'enlace.txt').symlink_to(outside)
         LINK_CHECKS.clear()
         self.assertEqual(escaping_link(project.resolve()), 'sub/enlace.txt')
-        with patch('meetintune.opencode.subprocess.run') as call:
+        with patch('meetintune.opencode.run_agent') as call:
             with self.assertRaisesRegex(NeedsPermission, 'Links that leave the folder'):
                 OpenCode('opencode').ask(Context.from_values(project), '¿Qué dice?')
             call.assert_not_called()
         # With the session permission, the query is made.
         events = json.dumps({'type': 'text', 'part': {'text': json.dumps({'show': False, 'question': '', 'answer': '', 'source': '', 'excerpt': ''})}})
-        with patch('meetintune.opencode.subprocess.run', return_value=subprocess.CompletedProcess([], 0, events, '')) as call:
+        with patch('meetintune.opencode.run_agent', return_value=subprocess.CompletedProcess([], 0, events, '')) as call:
             try:
                 OpenCode('opencode').ask(Context.from_values(project, allow=['links']), '¿Qué dice?')
             except AgentError:
@@ -1046,12 +1047,62 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(headers['Cross-Origin-Opener-Policy'], 'same-origin')
         self.assertEqual(get('/')[0], 200)
 
+    def test_codex_searches_the_web_only_when_the_session_asks_for_it(self):
+        def reply(command, **_options):
+            Path(command[command.index('-o') + 1]).write_text(json.dumps({'show': True, **ANSWER}))
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        contexts = [Context.from_values(self.root, agent='codex'), Context.from_values(self.root, agent='codex', sources='both'),
+                    Context.from_values('', agent='codex', sources='web', empty=self.root / 'empty')]
+        for context, mode in zip(contexts, ('disabled', 'cached', 'live')):
+            with self.subTest(mode), patch('meetintune.codex.run_agent', side_effect=reply) as run:
+                Codex('codex').ask(context, '¿Qué versión usa?')
+                command, given = run.call_args.args[0], run.call_args.kwargs['given']
+                self.assertEqual([value for value in command if value.startswith('web_search=')], [f'web_search="{mode}"'])
+                self.assertIn('features.apps=false', command)
+                # Without a folder there are no tools to read files, and nothing asks to search in one.
+                self.assertEqual('features.shell_tool=false' in command, mode == 'live')
+                self.assertEqual('`rg`' in given, mode != 'live')
+
+        def older(command, **options):
+            if 'features.plugins=false' in command:
+                return subprocess.CompletedProcess(command, 1, '', 'Error: unknown configuration field `features.plugins` for -c')
+            return reply(command, **options)
+
+        with patch('meetintune.codex.run_agent', side_effect=older) as run:
+            self.assertEqual(Codex('codex').ask(contexts[0], '¿Qué versión usa?').answer, ANSWER)
+            self.assertIn('web_search="disabled"', run.call_args.args[0])
+            self.assertIn('features.apps=false', run.call_args.args[0])
+
     def test_keeps_an_answer_that_omits_its_source(self):
         output = {'show': True, 'question': '', 'answer': 'Corre a las 06:00.', 'source': '', 'excerpt': ''}
         reply = subprocess.CompletedProcess([], 0, json.dumps({'subtype': 'success', 'structured_output': output}))
-        with patch('meetintune.claude.subprocess.run', return_value=reply):
+        with patch('meetintune.claude.run_agent', return_value=reply):
             result = Claude('claude').ask(Context.from_values(self.root), '¿A qué hora corre?').answer
         self.assertEqual((result['question'], result['source']), ('¿A qué hora corre?', 'No source cited'))
+
+    def test_keeps_an_answer_whose_format_is_not_exact(self):
+        full = {'show': True, 'question': 'q', 'answer': 'A {b}\nc', 'source': 's', 'excerpt': ''}
+        partial = {key: value for key, value in full.items() if key != 'show'}
+        answered = {
+            'without show': json.dumps(partial),
+            'show as text': json.dumps({**full, 'show': 'true'}),
+            'under properties': json.dumps({'type': 'object', 'properties': full}),
+            'text with braces around': f'Looked in {{jobs}}. {json.dumps(full)} Done {{ok}}.',
+            'corrected afterwards': json.dumps({'show': False, 'question': 'q'}) + '\n' + json.dumps(full),
+            'a line break as it is': json.dumps(full).replace('\\n', '\n'),
+        }
+        for name, text in answered.items():
+            with self.subTest(name):
+                self.assertEqual(reply_from(parse_object(text), 'q', None).answer,
+                                 {key: value for key, value in full.items() if key != 'show'})
+        for text in ('{"question": "q", "answer": ""}', '{"show": "false", "question": "q"}'):
+            with self.subTest(text):
+                self.assertEqual(reply_from(parse_object(text), 'heard', None), Reply(None, None, 'q'))
+        # The schema given back, or an object that is not an answer, stays an error and is never shown.
+        for text in (json.dumps(SCHEMA), '{"foo": 1}', '{"show": 1, "answer": "A"}', 'no object', '{broken'):
+            with self.subTest(text), self.assertRaises(ValueError):
+                reply_from(parse_object(text), 'q', None)
 
     def test_reads_complete_lines_and_recognizes_the_end_event(self):
         path = self.root / 'demo_live.jsonl'
@@ -1318,7 +1369,7 @@ class MeetInTuneTest(unittest.TestCase):
 
     def test_keeps_a_question_heard_right_before_stopping(self):
         meeting = self.meeting(Claude('claude'))
-        with patch('meetintune.claude.subprocess.run', side_effect=subprocess.TimeoutExpired('claude', 1)):
+        with patch('meetintune.claude.run_agent', side_effect=subprocess.TimeoutExpired('claude', 1)):
             generation = meeting.command('start', 'microphone')['generation']
             meeting.accept_mic_text(generation, '¿Dónde se configura el tiempo de espera del cliente?')
             questions = meeting.command('stop', 'microphone')['questions']
@@ -1367,6 +1418,196 @@ class MeetInTuneTest(unittest.TestCase):
         unanswered = meeting.snapshot()['questions'][0]
         self.assertEqual((unanswered['text'], unanswered['translation']), ('What is the retry job used for?', '¿Para qué se usa el job de reintentos?'))
         self.assertIn('Translated question: ¿Para qué se usa el job de reintentos?', markdown(store.read()[0][0]))
+
+
+    def test_the_card_says_why_the_agent_failed(self):
+        context = Context.from_values(self.root)
+        done = lambda output, errors='': subprocess.CompletedProcess([], 1, output, errors)
+        for name, agent, run, reason in (
+                ('copilot', Copilot('copilot'), done('', 'Starting\n\x1b[31mError: no quota left\x1b[0m\n\nTry later\n'), 'Error: no quota left'),
+                ('codex', Codex('codex'), done(json.dumps({'type': 'turn.failed', 'error': {'message': 'usage limit'}}), 'log'), 'usage limit'),
+                ('opencode', OpenCode('opencode'), done('', 'bad key ghp_' + 'a' * 36), 'bad key [hidden]'),
+                ('claude', Claude('claude'), done(json.dumps({'is_error': True, 'result': 'Please log in'})), 'Please log in')):
+            with patch(f'meetintune.{name}.run_agent', return_value=run), self.assertRaises(AgentError) as failure:
+                agent.ask(context, '¿Qué job corre?')
+            self.assertIn(reason, str(failure.exception))
+
+    def test_finds_the_files_related_to_a_question_without_secrets_or_links(self):
+        folder = self.root / 'tienda'
+        (folder / 'app/jobs').mkdir(parents=True)
+        (folder / 'node_modules').mkdir()
+        (folder / 'app/jobs/retry_failed_webhooks_job.rb').write_text('# Every 15 minutes\nclass RetryFailedWebhooksJob\nend\n')
+        (folder / 'app/jobs/sync_users_job.rb').write_text('class SyncUsersJob\nend\n')
+        (folder / 'node_modules/webhooks.js').write_text('retry failed webhooks')
+        (folder / '.env').write_text('WEBHOOKS_TOKEN=abc123456\n')
+        (folder / 'config.rb').write_text("webhooks_token = 'abc123456'\n")
+        (folder / 'fuera.rb').symlink_to(self.root / 'otro.rb')
+        for question in ('Which job retries the failed webhooks?', '¿Qué job reintenta los webhooks fallidos?'):
+            found = related(folder, question)
+            self.assertEqual(found.splitlines()[:2], ['app/jobs/retry_failed_webhooks_job.rb', '  2: class RetryFailedWebhooksJob'])
+            for hidden in ('.env', 'node_modules', 'fuera.rb', 'abc123456'):
+                self.assertNotIn(hidden, found)
+        self.assertIn('.env', related(folder, 'webhooks', secrets=True))
+        for number in range(900):
+            (folder / f'archivo_con_un_nombre_largo_{number}.rb').touch()
+        self.assertLessEqual(len(related(folder, 'webhooks')), 12_000)
+
+    def test_transcribes_without_the_graphics_card_when_it_fails(self):
+        model = self.root / 'ggml-small.bin'
+        model.touch()
+        wav = Path(__file__).parent / 'fixtures/question-en.wav'
+
+        def run(command, **_options):
+            if '-ng' not in command:
+                raise subprocess.CalledProcessError(-6, command)
+            Path(command[command.index('-of') + 1]).with_suffix('.txt').write_text('Which job retries?', encoding='utf-8')
+
+        with patch('meetintune.whisper.subprocess.run', side_effect=run) as call:
+            text = Whisper(model, 'whisper-cli', self.root / 'no-vad').transcribe(wav.read_bytes(), language='en')
+        self.assertEqual((text, call.call_count), ('Which job retries?', 2))
+
+    def test_never_saves_over_a_history_it_could_not_read(self):
+        stored = self.root / 'sessions.json'
+        store = SessionStore(stored, self.root / 'project.json')
+        store.save([Session.new('Importante')], None)
+        broken = stored.read_bytes()[:-3] + b'\xff' + stored.read_bytes()[-3:]
+        stored.write_bytes(broken)
+        with self.assertRaisesRegex(ValueError, 'A copy was left in'):
+            store.read()
+        self.assertEqual([path.read_bytes() for path in self.root.glob('sessions.unreadable-*')], [broken])
+        # Not even a copy could be made: the file stays as it was and the panel says that it is not saving.
+        store = SessionStore(stored, self.root / 'project.json')
+        with patch.object(Path, 'read_bytes', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                store.read()
+        meeting = Meeting({}, [], None, store.save)
+        self.addCleanup(meeting.close)
+        self.assertIn('could not be saved', meeting.create_session('Nueva')['message'])
+        self.assertEqual(stored.read_bytes(), broken)
+
+    def test_keeps_the_context_of_a_folder_that_is_missing_for_a_while(self):
+        disk = self.root / 'disco'
+        disk.mkdir()
+        store = SessionStore(self.root / 'sessions.json', self.root / 'project.json')
+        session = Session.new('Disco', Context.from_values(disk, vocabulary='alfa', allow=['links']))
+        store.save([session], session.id)
+        disk.rmdir()
+        sessions, active = store.read()
+        self.assertIsNone(sessions[0].context)
+        meeting = Meeting({}, sessions, active, store.save)
+        self.addCleanup(meeting.close)
+        meeting.rename_session(active, 'Disco externo')
+        self.assertIsNone(meeting.select_session(active)['context'])
+        disk.mkdir()
+        context = meeting.select_session(active)['context']
+        self.assertEqual((context['workspace'], context['vocabulary'], context['allow']), (str(disk.resolve()), 'alfa', ['links']))
+        self.assertEqual(store.read()[0][0].context.vocabulary, 'alfa')
+
+    def test_asks_again_a_question_that_failed(self):
+        replies = [NeedsPermission('Missing permission'), FileNotFoundError('claude'), None, ANSWER]
+
+        class Agent:
+            name = 'Claude Code'
+
+            def ask(self, _context, _question):
+                reply = replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+
+        meeting = self.meeting(Agent())
+        with meeting.lock:
+            meeting.enqueue_locked('¿Qué job sincroniza los pagos?')
+        question = next(iter(meeting.questions.values()))
+        seen = []
+        for _ in range(4):
+            self.wait_for(lambda: question.status not in ('queued', 'processing') and not meeting.reviewing)
+            seen.append((question.status, question.needs_permission, question.note[:21]))
+            if replies:
+                meeting.ask(question.id)
+        self.assertEqual(seen, [('error', True, 'Missing permission'), ('error', False, 'The agent of this ses'),
+                                ('no_answer', False, ''), ('answered', False, '')])
+        with self.assertRaises(ValueError):
+            meeting.ask(question.id)
+
+    def test_lists_once_a_question_repeated_without_an_agent(self):
+        meeting = Meeting({})
+        self.addCleanup(meeting.close)
+        with meeting.lock:
+            for _ in range(3):
+                meeting.enqueue_locked('¿Qué job sincroniza los pagos?')
+        self.assertEqual([question.status for question in meeting.questions.values()], ['detected'])
+
+    @unittest.skipIf(system.NAME == 'windows', 'The fake agent is a shell script')
+    def test_a_timeout_stops_the_programs_the_agent_started(self):
+        ticks = self.root / 'ticks'
+        agent = self.root / 'agent.sh'
+        agent.write_text(f'#!/bin/sh\n(while :; do echo x >> "{ticks}"; sleep .05; done) &\nwait\n')
+        agent.chmod(0o700)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            system.run_agent([str(agent)], stdin=subprocess.DEVNULL, timeout=.5)
+        time.sleep(.2)
+        size = ticks.stat().st_size
+        time.sleep(.4)
+        self.assertEqual((ticks.stat().st_size, system.RUNNING), (size, set()))
+        self.assertEqual(system.run_agent(['/bin/cat'], given='¿Qué?', timeout=5).stdout, '¿Qué?')
+        agent.write_text("#!/bin/sh\nprintf 'a\\377b'\n")
+        self.assertEqual(system.run_agent([str(agent)], timeout=5).stdout, 'a\ufffdb')
+
+    def test_an_answer_with_html_is_exported_as_text(self):
+        for text, expected in (('<img src="https://x/?d=1">', '\\<img src="https://x/?d=1">'),
+                               ('\\\\<img src=x>', '\\<img src=x>'),
+                               ('`List<String>` y a < b', '`List<String>` y a < b'),
+                               ('\\`<img src=x>`', '\\`\\<img src=x>`'),
+                               ('`a\n\n<img src=x>`', '`a\n\n\\<img src=x>`')):
+            self.assertEqual(without_images(text), expected)
+        session = Session.new('![s](https://x)')
+        session.questions[1] = Question(1, '¿Q <img src=x>?', 1.0, 'no_answer', translation='![t](https://x)')
+        self.assertNotRegex(markdown(session), r'!\[|(?<!\\)<img')
+        self.assertEqual(code('a``![x](https://x)'), '``` a``![x](https://x) ```')
+
+    def test_hides_tokens_and_leaves_the_names_of_columns(self):
+        for text in ("foreign_key: 'customer_id'", 'primary_key = account_uuid', 'user_cache_key: user_profile'):
+            self.assertEqual(redact(text), text)
+        for text in ('hf_' + 'a' * 34, 'ya29.' + 'x' * 30, 'STRIPE_LIVE_KEY=abc123def', 'https://discord.com/api/webhooks/1/Ab-c'):
+            self.assertIn('[hidden]', redact(text))
+
+    def test_detects_short_questions_with_a_subject(self):
+        for text in ('¿Usamos Redis?', '¿Hay tests?', '¿Está documentado?'):
+            self.assertEqual(QuestionFragments().scan(text), [text])
+        for text in ('¿Está bien?', '¿Todos listos?', '¿Hay algo?', 'Usamos Redis.'):
+            self.assertEqual(QuestionFragments().scan(text), [])
+        self.assertEqual(QuestionFragments().scan('Alguien me puede explicar cómo funciona el deploy'),
+                         ['¿Alguien me puede explicar cómo funciona el deploy?'])
+
+    def test_handles_odd_requests_without_a_raw_error(self):
+        """Talks to the handler over a pair of sockets: it does not need a port."""
+        meeting = Meeting({'claude': Claude('claude')})
+        self.addCleanup(meeting.close)
+        handler = handler_for(meeting, None, key='k')
+
+        def ask(method, path, body=b'', host='127.0.0.1:8767'):
+            client, served = socket.socketpair()
+            with client, served:
+                client.sendall((f'{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://127.0.0.1:8767\r\nX-MeetInTune-Key: k\r\n'
+                                f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n').encode() + body)
+                server = type('Server', (), {'server_port': 8767})
+                # In another thread: a long reply waits for someone to read it.
+                serving = threading.Thread(target=lambda: (handler(served, ('127.0.0.1', 1), server), served.shutdown(socket.SHUT_WR)))
+                serving.start()
+                reply = b''.join(iter(lambda: client.recv(65536), b'')).decode()
+                serving.join()
+                return reply
+
+        self.assertIn('Location: http://127.0.0.1:8767/\r\n', ask('GET', '/', host='localhost:8767'))
+        for host, path in (('localhost:8767', '/api/status'), ('evil.test:8767', '/')):
+            self.assertIn(' 403 ', ask('GET', path, host=host))
+        self.assertIn(' 200 ', ask('GET', '/?from=bookmark'))
+        for body, message in ((b'{', 'Invalid request.'), (b'\xff', 'Invalid request.'),
+                              (b'{"action":"context","workspace":"/x\\u0000y"}', 'The context folder does not exist.'),
+                              (b'{"action":"context","workspace":"~nobody-here/x"}', 'The context folder does not exist.')):
+            self.assertIn(f'{{"error": "{message}"}}', ask('POST', '/api/sessions', body))
+        self.assertIn('Invalid request.', ask('POST', '/api/questions', b'{"action":"ask","id":true}'))
 
 
 class PackageTest(unittest.TestCase):
