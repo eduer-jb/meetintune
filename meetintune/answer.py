@@ -2,7 +2,8 @@ import json
 import re
 from typing import NamedTuple, Optional
 
-from .i18n import N_, t
+from .i18n import t
+from .redaction import redact
 
 
 FIELDS = ('question', 'answer', 'source', 'excerpt')
@@ -64,64 +65,6 @@ SECRET_FILES = ('**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/*.p12', '**/
                 '**/.pypirc', '**/.aws/**', '**/.ssh/**', '**/.envrc', '**/.dev.vars', '**/.git-credentials',
                 '**/id_ecdsa*', '**/*.jks', '**/*.tfstate', '**/*.tfstate.*', '**/*.tfvars', '**/kubeconfig',
                 '**/.kube/config', '**/service-account*.json')
-# Second barrier, the same for every agent: whatever looks like a credential is hidden before it is shown.
-SECRET = re.compile(
-    r'-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)'
-    r'|\b(?:sk|pk|rk)-(?:ant-|proj-|live_|test_)?[A-Za-z0-9_-]{20,}'
-    r'|\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|\bwhsec_[A-Za-z0-9]{16,}'
-    r'|\bglpat-[A-Za-z0-9_-]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}'
-    r'|\bhooks\.slack\.com/services/[A-Za-z0-9/]+|\bdiscord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+'
-    r'|\bhf_[A-Za-z0-9]{30,}|\bya29\.[A-Za-z0-9_-]{20,}'
-    r'|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}'
-    r'|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bA(?:KI|SI)A[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}'
-    r'|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}'
-    r'|(?<=\b[Bb]earer )[A-Za-z0-9._~+/-]{16,}=*|(?<=\b[Bb]asic )[A-Za-z0-9+/]{12,}=*'
-    r'|\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:[^\s@/]{3,}@'
-    r'|(?<=--password )(?=\S*\d)[^\s<$]{6,}|(?<=--token )(?=\S*\d)[^\s<$]{6,}',
-    re.DOTALL)
-# The name of a secret, its separator (also between quotes, as in JSON) and the value.
-NAMED = re.compile(
-    r'(?i)\b([A-Z0-9_.-]*(?:secret|token|passw(?:or)?d|contrase[nñ]a|api[_-]?key|apikey|private[_-]?key|access[_-]?key|'
-    r'client[_-]?secret|credential|clave)[A-Z0-9_.-]*'
-    r'|(?:[A-Z0-9.-]+_)?(?:pass|pwd)(?:_[A-Z0-9.-]+)?|[A-Z0-9_.-]+_(?:auth|key))'
-    # The name may be in bold or in the cell of a table; `=>` only assigns when a quoted text follows.
-    r"""([`'"*]*\s*(?:=>(?=\s*['"])|:=|=|:|\||\bes\b|\bis\b|→)\s*[`'"*]*\s*)([^\s`'",;]{6,})""")
-SPOKEN = re.compile(r'\b(?:es|is)\b|\|', re.IGNORECASE)
-# "tokens.py:120-135" and "max_tokens = 100000" are a citation and a number, not a credential.
-NUMBERS = re.compile(r'[\d\-–:.,]+')
-# "settings/base.py:12" after the name of a secret is where it lives, not its value.
-CITATION = re.compile(r'[\w./\\-]+\.[A-Za-z]{1,5}(?::\d+(?:[-–]\d+)?)?')
-# `process.env.API_KEY` says where the value comes from, not the value.
-REFERENCE = re.compile(r'(?:process\.env|os\.environ|import\.meta\.env)\b.*')
-# Names that end in `key` and hold the name of a column or a field, not a credential. Some also name real keys, as
-# `primary_key` in the encryption of Rails: only a value that reads as a name is left in sight.
-STRUCTURAL = re.compile(r'(?i)(?:.*[_.-])?(?:foreign|primary|public|unique|composite|partition|sort|hash|range|shard|cache|'
-                        r'routing|idempotency|natural|surrogate)_key')
-IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z_.]*')
-OF_A_SECRET = re.compile(r'secret|token|passw|credential|encryption', re.IGNORECASE)
-REDACTED = N_('[hidden]')
-
-
-def redact(text):
-    """Hides credentials with a known format and values assigned to the name of a secret."""
-    hidden = t(REDACTED)
-
-    def named(found):
-        name, separator, value = found.groups()
-        digit = any(letter.isdigit() for letter in value)
-        column = STRUCTURAL.fullmatch(name) and IDENTIFIER.fullmatch(value) and not OF_A_SECRET.search(name)
-        if NUMBERS.fullmatch(value) or CITATION.fullmatch(value) or REFERENCE.fullmatch(value) or column:
-            secret = False
-        elif SPOKEN.search(separator):  # "la clave es …": in a sentence or a table only what looks like a value is hidden.
-            secret = digit and any(letter.isalpha() for letter in value) and len(value) >= 8
-        elif '=' in separator:  # An assignment: the value is the secret, whatever it looks like.
-            secret = True
-        else:  # A sentence may follow a colon or an arrow: a short word without digits is not hidden.
-            secret = digit or len(value) >= 8
-        return f'{name}{separator}{hidden}' if secret else found.group(0)
-    return NAMED.sub(named, SECRET.sub(hidden, text))
-
-
 CAN_READ_SECRETS = ('The person turned on the "Secret files" permission in this session: you may read .env, keys and '
                     'credentials in the folder and quote their value if the question asks for it.')
 # The instructions are in English; without this the agent would answer in English to a meeting in Spanish.
@@ -137,6 +80,8 @@ REPLY_FIXED = {'es': 'Write question, answer and source in Spanish even if the q
                      'Do not translate code names or paths.'}
 # The agent may need several searches in a folder with many projects.
 TIMEOUT = 180
+# Characters of each part of an answer.
+MAX_TEXT = 2000
 
 
 class Reply(NamedTuple):
@@ -170,9 +115,12 @@ def shown(answer, context):
     """
     if answer and getattr(context, 'sources', 'folder') == 'folder' and PAGE.match(str(answer.get('source') or '')):
         return None
-    if not answer or 'secrets' in getattr(context, 'allow', ()):
+    if not answer:
         return answer
-    return {key: redact(value) if isinstance(value, str) else value for key, value in answer.items()}
+    # Hidden before cutting: half a credential no longer looks like one.
+    hide = str if 'secrets' in getattr(context, 'allow', ()) else redact
+    return {key: hide(value)[:MAX_TEXT] if isinstance(value, str) else value for key, value in answer.items()}
+
 
 def count(value):
     return max(0, value) if isinstance(value, int) and not isinstance(value, bool) else 0
@@ -239,9 +187,19 @@ def parse_object(text):
 TERMINAL_CODES = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
 
+def whole(text):
+    """The text without half characters: an agent may cut an emoji in two, and a half cannot be saved or sent."""
+    return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+
+
 def cleaned(text):
     """A message of an agent, ready for the card and the terminal: without credentials or terminal codes."""
-    return redact(TERMINAL_CODES.sub('', str(text)))
+    return redact(TERMINAL_CODES.sub('', whole(str(text))))
+
+
+def explained(error):
+    """What went wrong while reading an answer, in words: the text of an error of Python says nothing to a person."""
+    return str(error) if type(error) is ValueError and str(error) else t('Invalid result')
 
 
 def reason_from(run):
@@ -253,20 +211,31 @@ def reason_from(run):
         except ValueError:
             continue
         if isinstance(event, dict) and ('error' in str(event.get('type')) or event.get('type') == 'turn.failed'):
-            for part in (event, event.get('error'), event.get('data')):
+            error = event.get('error')
+            for part in (event, error, error.get('data') if isinstance(error, dict) else None, event.get('data')):
                 message = part.get('message') if isinstance(part, dict) else None
                 said = message if isinstance(message, str) and message.strip() else said
     lines = [line.strip() for line in TERMINAL_CODES.sub('', run.stderr or '').splitlines() if line.strip()]
-    # Advice usually follows the error: the line that names it says more than the last one.
-    named = [line for line in lines if re.match(r'(?:fatal |api )?error\b', line, re.IGNORECASE)]
-    return redact(' '.join((said or (named or lines or [''])[-1]).split()))[:200]
+    # Advice, or the version of Node, usually follows the error: the line that names it says more than the last one.
+    named = [line for line in lines if re.match(r'(?:uncaught |fatal |api )?[\w.]*(?:error|exception)\b', line, re.IGNORECASE)]
+    # An agent that ended well may have written notices there.
+    last = named or (lines if run.returncode else None) or ['']
+    return cleaned(' '.join((said or last[-1]).split()))[:200]
 
 
 def reply_from(output, asked, tokens):
     """The answer of the agent with its tokens; without evidence it keeps the question the agent wrote."""
     answer = read_answer(output, asked)
-    written = '' if answer else str(output.get('question') or '').strip()[:1500]
+    written = '' if answer else redact(text_of(output, 'question'))[:1500]
     return Reply(answer, tokens, written)
+
+
+def text_of(output, key):
+    """A field of the answer as text; without a schema, an agent may give a list of sources."""
+    value = output.get(key) or ''
+    if isinstance(value, list):
+        value = (', ' if key == 'source' else '\n').join(str(part) for part in value if part)
+    return whole(str(value)).strip()
 
 
 def read_answer(output, asked):
@@ -281,7 +250,7 @@ def read_answer(output, asked):
         raise ValueError(t('Invalid result'))
     if not show:
         return None
-    result = {key: str(output.get(key) or '').strip()[:2000] for key in FIELDS}
+    result = {key: text_of(output, key) for key in FIELDS}
     if not result['answer']:
         raise ValueError(t('Empty answer'))
     # A useful answer is not discarded because the agent left out the question or the source.
