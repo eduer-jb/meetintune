@@ -40,6 +40,43 @@ The first stable version.
 - Hugging Face, Google and Discord credentials are hidden too, as well as passwords in bold, in a table or after `--password`, and names such as `foreign_key` or `cache_key` no longer hide the column next to them, unless what follows looks like a key.
 - `http://localhost:8767` leads to the panel, and an invalid request or port gets a clear message.
 
+**Hearing the questions**
+
+- Without a long pause, the audio is cut at a gap between sentences instead of every 11 seconds, so questions are no longer split.
+- **Stop**, unplugging the microphone or ending the share no longer loses the last question. It goes to the session it was said in.
+- A question with a pause is joined however long its second part is, and two questions in a row get a card each.
+- More indirect and two-word questions are detected, and fewer statements, exclamations and greetings reach the agent.
+- Both channels of a stereo call are heard. "Dr." and "U.S." no longer split a question, and C, C++ and C# are different questions.
+- Restarting with `--transcript` and saved sessions goes on where it was, and a transcript that was cut is read again.
+- The language and the vocabulary of the form are used without a saved folder, and a new session proposes the language of the panel.
+
+**The panel**
+
+- In Safari, deleting a session and saving its name work with the mouse.
+- A new question no longer moves the page, closes the name being typed, or takes away the focus or the selected text.
+- The name of a session is kept on leaving its field, and unsaved changes come back with their session.
+- With two tabs, an action is refused if the other one opened a different session, and only one can start listening.
+- A single failed check no longer turns off the microphone, and a lost connection keeps the answers on screen.
+- "Web only" keeps the folder for later without giving it to the agent.
+- Messages appear next to the control that caused them, and saved error notes follow the language of the panel.
+- Code blocks, excerpts, long paths and dashes in answers, the edge of the controls, and agents that are no longer installed are shown right.
+- "Folder and web" says that keeping the content of files out of searches is an instruction to the agent, not a technical barrier.
+
+**Sessions**
+
+- Only one panel at a time can use the saved sessions: two erased questions from each other. The second one says where the first is, and with `--open` takes the browser there.
+- A damaged character no longer stops the panel or the saving, and an unexpected failure leaves only its own question in error.
+- When the sessions cannot be saved, the panel says so and keeps trying. A damaged `sessions.json` opens with everything readable, and a copy is set aside.
+- "Check again" recognizes an agent reinstalled elsewhere or uninstalled, and "Go deeper" names the agent that gave the answer and its folder.
+
+**The agents**
+
+- **OpenCode only gets the tools for reading and, if the session asks for it, searching.** It could create worktrees and rename its sessions, and an agent of yours that allowed everything opened the rest. It no longer runs the plugins, language servers, formatters and automations of your settings without the permission, and "Secret files" now works with it.
+- Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
+- Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
+- The card says why an agent failed instead of showing a Python error.
+- The search for Antigravity finds words with accents, "Go deeper" opens OpenCode with the chosen model, and Codex answers keep their accents on Windows.
+
 ## 0.5.0 — 2026-12-21
 
 - **Meeting audio** chooses where the call comes from: **Browser tab** (Chrome, Edge, Brave and other Chromium-based browsers), or **Audio device**, a device that carries the call. With a virtual audio device (BlackHole on macOS, VB-CABLE on Windows, the output monitor on Linux) the meeting is heard in any browser, Firefox and Safari included, and from desktop Zoom or Teams. The device list puts the virtual ones first and chooses one on its own; the panel shows the steps for each system.
