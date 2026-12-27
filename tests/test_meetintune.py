@@ -1848,6 +1848,15 @@ class MeetInTuneTest(unittest.TestCase):
                      'password := "hunter2x"', 'mysql --password hunter2x', 'redis://:hunter2x@cache', 'ASIA' + 'A' * 16):
             self.assertIn('[hidden]', redact(text))
 
+    def test_detects_spanish_questions_written_without_marks_or_accents(self):
+        for text in ('Que Job reintenta los WebOX fallidos.', 'que job reintenta los webhawks fallidos.', 'Que versión de Ruby usa el proyecto.',
+                     'Quien aprobó el cambio del plazo de reembolso.', 'Donde validamos la llave de idempotencia.'):
+            self.assertEqual(len(QuestionFragments().scan(text)), 1, text)
+        for text in ('Que Juan revise el despliegue mañana.', 'Quien termine primero avisa por el chat.', 'Que te vaya bien con eso.',
+                     'Que el job reintenta los webhooks ya lo sabemos.', 'Quien aprobó el cambio fue Ana.', 'Donde quedamos ayer es en la tarea dos.',
+                     'Donde validamos la llave, también revisamos el monto.', 'Qué bueno que ya quedó listo el despliegue.', 'Qué pena la demora con eso.'):
+            self.assertEqual(QuestionFragments().scan(text), [], text)
+
     def test_detects_short_questions_with_a_subject(self):
         for text in ('¿Usamos Redis?', '¿Hay tests?', '¿Está documentado?'):
             self.assertEqual(QuestionFragments().scan(text), [text])
