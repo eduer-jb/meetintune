@@ -14,6 +14,7 @@ from .context import choose_folder
 from .export import AGENTS
 from .followup import launch, opening_message
 from .i18n import N_, t
+from .system import NAME
 from .whisper import MAX_WAV_BYTES
 
 
@@ -104,6 +105,9 @@ class Entry:
 
 
 class PanelServer(ThreadingHTTPServer):
+    # On Windows this option lets two programs listen on the same port at once, and either may get each request.
+    allow_reuse_address = NAME != 'windows'
+
     def handle_error(self, request, client_address):
         # Stopping in the middle of a phrase closes the connection: it is not a failure worth a traceback.
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):

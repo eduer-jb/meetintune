@@ -1,7 +1,9 @@
 """The saved sessions, the thread that asks the questions, the start of the panel and what it does when something fails."""
 import io
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -12,18 +14,19 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from meetintune import i18n, system
+from meetintune import cli, i18n, system
 from meetintune.answer import NeedsPermission, Reply
 from meetintune.context import Context
 from meetintune.export import markdown
 from meetintune.meeting import Meeting
 from meetintune.parakeet import FILES, Parakeet
-from meetintune.server import Entry, serve
-from meetintune.sessions import Question, Session, SessionStore
+from meetintune.server import Entry, PanelServer, serve
+from meetintune.sessions import ProfileLock, Question, Session, SessionStore
 from meetintune.transcription import Capture
 from meetintune.whisper import Whisper
 
 
+ROOT = Path(__file__).resolve().parent.parent
 ANSWER = {'question': 'q', 'answer': 'Only the actions of the pilot.', 'source': 'docs/a.md:8', 'excerpt': ''}
 
 
@@ -352,7 +355,8 @@ class ServerTest(unittest.TestCase):
     def test_the_data_folder_is_closed_to_other_accounts(self):
         folder = self.root / 'home' / system.SUPPORT.name
         with patch.object(system, 'SUPPORT', folder):
-            for write in (system.access_key, lambda: SessionStore(folder / 'sessions.json').save([], None)):
+            for write in (system.access_key, lambda: SessionStore(folder / 'sessions.json').save([], None),
+                          lambda: self.assertTrue(ProfileLock(folder / 'sessions.lock').take())):
                 folder.mkdir(parents=True)
                 folder.chmod(0o755)
                 write()
@@ -362,12 +366,75 @@ class ServerTest(unittest.TestCase):
                     file.unlink()
                 folder.rmdir()
 
+    # One panel for the saved sessions
+
+    def test_a_second_panel_with_the_same_sessions_does_not_open(self):
+        places = {'HOME': 'home', 'USERPROFILE': 'home', 'LOCALAPPDATA': 'local', 'XDG_DATA_HOME': 'data'}
+        environment = {**os.environ, **{name: str(self.root / folder) for name, folder in places.items()}, 'LANG': 'en_US.UTF-8',
+                       'LC_ALL': 'en_US.UTF-8'}
+        data = system.support_folder(home=self.root / 'home', environ=environment)
+        store = SessionStore(data / 'sessions.json')
+        store.save([Session.new('Daily')], None)
+        saved = store.path.read_bytes()
+
+        def panel(*options):
+            # In UTF-8 mode, Windows does not start a second process that would outlive the first.
+            process = subprocess.Popen([sys.executable, '-B', '-X', 'utf8', '-m', 'meetintune', '--port', '0', *options], cwd=ROOT,
+                                       env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8')
+            self.addCleanup(process.stdout.close)
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+            return process
+
+        first = panel('--profile')
+        port = first.stdout.readline().partition('127.0.0.1:')[2].partition('/')[0]
+        self.assertTrue(port.isdigit())
+        for option in ('--profile', '--setup'):
+            second = panel(option)
+            said = second.communicate(timeout=20)[0]
+            self.assertEqual(second.returncode, 1)
+            self.assertIn(f'already open with your saved sessions at http://127.0.0.1:{port}/\n', said)
+            self.assertNotIn('entry=', said)
+        self.assertEqual(store.path.read_bytes(), saved)
+        # Without the saved sessions there is nothing to protect.
+        self.assertIn('entry=', panel().stdout.readline())
+        # It ended without closing anything, as after a power cut: the next one opens.
+        first.kill()
+        first.wait()
+        self.assertIn('entry=', panel('--profile').stdout.readline())
+
+    def test_with_open_the_browser_goes_to_the_panel_already_open_without_any_key(self):
+        path = self.root / 'sessions.lock'
+        first = ProfileLock(path)
+        self.assertTrue(first.take())
+        self.addCleanup(first.release)
+        with patch.object(cli, 'ProfileLock', lambda: ProfileLock(path)), patch.object(cli, 'open_url') as opened, \
+                patch('sys.stdout', io.StringIO()) as said:
+            for port, browser, code, pages in ((None, True, 1, []), (8767, False, 1, []), (8767, True, 0, ['http://127.0.0.1:8767/'])):
+                first.tell(port)
+                with self.assertRaises(SystemExit) as ended:
+                    cli.hold_sessions(browser)
+                self.assertEqual((ended.exception.code, [call.args[0] for call in opened.call_args_list]), (code, pages))
+            self.assertNotIn('entry', said.getvalue())
+            first.release()
+            lock = cli.hold_sessions(True)
+            self.addCleanup(lock.release)
+            self.assertIsNotNone(lock.handle)
+        # Where nothing can be locked the panel opens as before, and says so.
+        with patch.object(cli, 'ProfileLock', lambda: ProfileLock(path)), \
+                patch('meetintune.sessions.lock', side_effect=OSError('No locks available')):
+            self.assertIsNone(cli.hold_sessions(False).handle)
+        self.assertIn('No locks available', self.terminal.getvalue())
+
     def test_a_closed_terminal_does_not_spend_the_link_for_nothing(self):
         for failure in (BrokenPipeError, ValueError('I/O operation on closed file.')):
             def announce():
                 raise failure
             entry = Entry('key', announce)
             self.assertEqual(entry.redeem(entry.code), {'key': 'key'})
+
+    def test_on_windows_two_panels_cannot_share_a_port(self):
+        self.assertEqual(PanelServer.allow_reuse_address, system.NAME != 'windows')
 
     # Promises of SECURITY.md
 
