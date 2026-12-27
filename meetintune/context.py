@@ -44,6 +44,11 @@ BROUGHT = {
 }
 
 
+def readable(text):
+    """The text without halves of a character, as `\\ud83d` alone: they cannot be written to disk or sent to an agent."""
+    return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+
+
 def repository(workspace):
     """Root of the repository the folder belongs to; the folder itself if it is in none."""
     folder = Path(workspace)
@@ -211,8 +216,8 @@ class Context:
             raise ValueError(t('Write the vocabulary as text, with the terms separated by commas.'))
         if language is not None and language not in LANGUAGES:
             raise ValueError(t('Choose Spanish, English or automatic as the language.'))
-        session_name = session.strip() if session else ''
-        terms = ' '.join((vocabulary or '').split())[:MAX_VOCABULARY]
+        session_name = readable(session.strip()) if session else ''
+        terms = ' '.join(readable(vocabulary or '').split())[:MAX_VOCABULARY]
         return cls(path, session_name or None, name or path.name, agent or AGENTS[0], terms, language or LANGUAGES[0], sources, allow,
                    reply or REPLIES[0], model or '')
 

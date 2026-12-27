@@ -238,9 +238,9 @@ def access_key(folder=None):
     file = folder / 'access-key'
     try:
         key = file.read_text().strip()
-        if len(key) >= 32:
+        if len(key) >= 32 and key.isascii() and key.isprintable():
             return key
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a damaged file. A new key takes its place, and each browser enters again.
         pass
     key = secrets.token_urlsafe(32)
     folder.mkdir(parents=True, exist_ok=True)

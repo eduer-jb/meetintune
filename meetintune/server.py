@@ -175,7 +175,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             except ValueError:
                 self.send_error(404)
             else:
-                self.reply(text.encode(), 'text/markdown', download=name)
+                self.reply(text.encode('utf-8', errors='replace'), 'text/markdown', download=name)
 
         def do_POST(self):
             self.speak()
@@ -243,7 +243,10 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             except ValueError as error:
                 self.json_reply({'error': str(error)}, 400)
             except (OSError, subprocess.SubprocessError):
-                self.json_reply({'error': t('The local action could not be completed. You can type the folder path.')}, 503)
+                self.json_reply({'error': t('The local action could not be completed. You can type the folder path.')
+                                 if self.path == '/api/folder' else
+                                 t('The action could not be completed. Check the free space of the disk and that your user '
+                                   'can write in the MeetInTune data folder.')}, 503)
             except RuntimeError as error:
                 self.json_reply({'error': str(error)}, 503)
 

@@ -12,7 +12,7 @@ from .i18n import N_, t
 from .models import Catalog
 from .questions import QuestionFragments, extract_questions, lacks_a_subject
 from .whisper import plain
-from .sessions import Question, Session, clean_name
+from .sessions import NotSaved, Question, Session, clean_name
 from .transcription import Capture, Transcript
 
 
@@ -23,6 +23,9 @@ NO_CONTEXT = N_('This session has no saved context: questions are detected but n
                 'Stop listening, choose a folder or "Web only", and save the session.')
 
 
+# Shown until the sessions are saved, on top of any other message: what is new would be lost on closing.
+UNSAVED = N_('The sessions could not be saved to disk. The panel keeps trying: do not close it.')
+SAVE_AGAIN = 5  # Seconds between two tries.
 # Seconds during which a "no evidence" is reused for the same question in the same context.
 NO_ANSWER_LASTS = 600
 # What the person can send to the agent by hand: what was not asked, and what got no answer.
@@ -43,6 +46,7 @@ class Meeting:
             self.sessions[session.id] = session
         self.session = self.sessions.get(active) or next(reversed(self.sessions.values()))
         self.save = save
+        self.unsaved, self.save_again = '', 0.0
         self.transcript_path = transcript_path
         self.capture = Capture(auto_capture)
         self.lock = threading.Lock()
@@ -62,7 +66,7 @@ class Meeting:
         self.reviewing = set()
         self.next_question = 1 + max((key for session in self.sessions.values() for key in session.questions),
                                      default=0)
-        self.worker = threading.Thread(target=self.follow, daemon=True)
+        self.worker = threading.Thread(target=self.keep_following, daemon=True)
         self.worker.start()
 
     @property
@@ -85,7 +89,7 @@ class Meeting:
         return {'live': context is not None, 'context': context, 'state': self.state,
                 'generation': self.generation, 'seconds': seconds, 'input': self.source,
                 'processing': bool(self.reviewing.intersection(self.questions)),
-                'lastText': self.last_text, 'message': self.message,
+                'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), self.message))),
                 'questions': [self.questions[key].public() for key in reversed(self.questions)],
                 'session': self.session.id, 'name': self.session.name,
                 'sessions': [session.summary() for session in self.sessions.values()],
@@ -238,8 +242,13 @@ class Meeting:
             return
         try:
             self.save(list(self.sessions.values()), self.session.id)
-        except OSError:
-            self.message = t('The sessions could not be saved to disk.')
+            self.unsaved = ''
+        except Exception as error:  # Whatever it is, the panel goes on, says it and tries again.
+            if not self.unsaved:
+                print(cleaned(error) if isinstance(error, NotSaved) else f'{t(UNSAVED)} {type(error).__name__}: {cleaned(error)}',
+                      file=sys.stderr, flush=True)
+            self.unsaved = str(error) if isinstance(error, NotSaved) else UNSAVED
+            self.save_again = time.monotonic() + SAVE_AGAIN
 
     def agent_locked(self):
         return self.agents.get(self.context.agent) if self.context else None
@@ -326,9 +335,18 @@ class Meeting:
         except (OSError, ValueError, subprocess.SubprocessError):
             self.message += ' ' + t('Check the recording in Meeting Transcriber.')
 
+    def keep_following(self):
+        while not self.closed.is_set():
+            try:
+                self.follow()
+            except Exception as error:  # Without this thread no question would be asked again, and nobody would know why.
+                print(f'{type(error).__name__}: {cleaned(error)}', file=sys.stderr, flush=True)
+
     def follow(self):
         while not self.closed.wait(.3):
             with self.lock:
+                if self.unsaved and time.monotonic() >= self.save_again:
+                    self.persist_locked()
                 if self.state != 'idle':
                     self.read_questions_locked()
                 # What was already heard is asked even while listening is paused: the pause stops hearing, not answering.
@@ -337,8 +355,13 @@ class Meeting:
                     question, session, context = self.pending.pop()
                     question.status = 'processing'
                     self.reviewing.add(question.id)
-                    threading.Thread(target=self.review, args=(question, session, context),
-                                     daemon=True).start()
+                    try:
+                        threading.Thread(target=self.review, args=(question, session, context),
+                                         daemon=True).start()
+                    except RuntimeError:  # The system has no room for another thread: this one fails and the rest go on.
+                        self.reviewing.discard(question.id)
+                        question.status = 'error'
+                        self.persist_locked()
 
     def read_questions_locked(self):
         try:
@@ -355,8 +378,11 @@ class Meeting:
             text = event.get('text')
             if self.state == 'paused' or not isinstance(text, str) or kind not in ('final', 'question'):
                 continue
-            for question in [text] if kind == 'question' else extract_questions(text, self.language):
-                self.enqueue_locked(question)
+            try:
+                for question in [text] if kind == 'question' else extract_questions(text, self.language):
+                    self.enqueue_locked(question)
+            except Exception as error:  # The rest of what was heard is still read.
+                print(f'{type(error).__name__}: {cleaned(error)}', file=sys.stderr, flush=True)
 
     def enqueue_locked(self, text):
         same = [question for question in self.questions.values() if plain(question.text) == plain(text)]
@@ -412,12 +438,14 @@ class Meeting:
                 if plain(suggestion['question']) != plain(question.text):
                     suggestion['original'] = question.text
             status = 'answered' if suggestion else 'no_answer'
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        except Exception as error:  # An unexpected one leaves this question in error, like any other failure.
             error_seen = error
             status = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'error'
             tokens = getattr(error, 'tokens', None)
             # The error of a timeout quotes the whole command, which may carry the question.
             reason = f'TimeoutExpired, {error.timeout:g} s' if status == 'timeout' else cleaned(error)
+            if not isinstance(error, (RuntimeError, OSError, subprocess.TimeoutExpired)):
+                reason = f'{type(error).__name__}: {reason}'
             print(t('Question {id} got no answer: {error}', id=question.id, error=reason), file=sys.stderr, flush=True)
             if isinstance(error, RuntimeError):
                 note = cleaned(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
@@ -445,3 +473,5 @@ class Meeting:
         self.closed.set()
         with self.lock:
             self.finish_locked(t('Listening stopped.'))
+            if self.unsaved:
+                self.persist_locked()

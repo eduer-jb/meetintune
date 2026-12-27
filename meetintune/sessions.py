@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from .answer import FIELDS, clean_tokens, spent
-from .context import Context
+from .context import Context, readable
 from .i18n import t
 from .system import SUPPORT
 
@@ -16,6 +16,7 @@ SESSIONS = SUPPORT / 'sessions.json'
 PROFILE = SUPPORT / 'project.json'
 STATUSES = ('detected', 'held', 'queued', 'processing', 'answered', 'no_answer', 'timeout', 'error')
 MAX_NAME = 80
+BOM = b'\xef\xbb\xbf'  # Some editors write it at the start of the file.
 
 
 @dataclass
@@ -37,6 +38,9 @@ class Question:
     # The query was refused for lack of a session permission: the card says so whatever language the note is in.
     needs_permission: bool = False
 
+    def __post_init__(self):
+        self.text = readable(self.text)
+
     def stored(self):
         return {**self.public(), 'origin': self.origin, 'checked': self.checked}
 
@@ -52,7 +56,7 @@ class Question:
         # version does not know.
         if status not in STATUSES or status in ('queued', 'processing'):
             status = 'error'
-        suggestion, captured = data.get('suggestion'), data.get('capturedAt')
+        suggestion, agent = data.get('suggestion'), data.get('agent')
         if not isinstance(suggestion, dict) or not all(isinstance(suggestion.get(key), str) for key in FIELDS):
             suggestion = None
         if suggestion:  # The translation data is optional and, like the rest, text only.
@@ -60,18 +64,26 @@ class Question:
                           if key in FIELDS or (key in ('original', 'lang') and isinstance(value, str))}
         if status == 'answered' and not suggestion:
             status = 'error'
-        if isinstance(captured, bool) or not isinstance(captured, (int, float)):
-            captured = None
-        origin, checked = data.get('origin'), data.get('checked')
+        origin = data.get('origin')
         note = str(data.get('note') or '')[:400]
         # Sessions saved before the flag existed told it by the name of the section in the note.
         needs_permission = data.get('needsPermission') is True or 'Permisos de la sesión' in note
-        return cls(int(data['id']), str(data['text']), captured, status,
-                   suggestion, data.get('agent') or 'claude', clean_tokens(data.get('tokens')),
+        return cls(int(data['id']), str(data['text']), instant(data.get('capturedAt')), status,
+                   suggestion, agent if agent and isinstance(agent, str) else 'claude', clean_tokens(data.get('tokens')),
                    note, str(data.get('translation') or '')[:1500],
                    origin if isinstance(origin, dict) else None,
-                   checked if isinstance(checked, (int, float)) and not isinstance(checked, bool) else None,
-                   needs_permission)
+                   instant(data.get('checked')), needs_permission)
+
+
+def instant(value):
+    """A saved time, or None if it is not one this system can show."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        time.localtime(value)
+    except (OverflowError, ValueError, OSError):
+        return None
+    return value
 
 
 @dataclass
@@ -88,8 +100,8 @@ class Session:
     missing: Optional[dict] = None
 
     def spend(self, tokens):
-        for key, amount in (tokens or {}).items():
-            self.tokens[key] += amount
+        for key in self.tokens:
+            self.tokens[key] += (tokens or {}).get(key, 0)
 
     @classmethod
     def new(cls, name, context=None):
@@ -106,7 +118,7 @@ class Session:
                                                saved.get('language'), saved.get('sources'),
                                                allow=saved.get('allow'), reply=saved.get('reply'),
                                                model=saved.get('model'))
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError):
             return  # The session keeps its history and what was saved.
         self.missing = None
 
@@ -123,14 +135,21 @@ class Session:
 
     @classmethod
     def from_stored(cls, data):
+        """Raises an exception only if there is nothing to keep: what cannot be read does not take the rest with it."""
         saved = data.get('context') if isinstance(data.get('context'), dict) else None
-        questions = []
-        for item in data.get('questions', []):
+        questions, stored = [], data.get('questions')
+        for item in stored if isinstance(stored, list) else []:
             try:
                 questions.append(Question.from_stored(item))
-            except (KeyError, TypeError, AttributeError, ValueError):
-                continue  # An unreadable question does not take the rest of the history with it.
-        session = cls(str(data['id']), clean_name(data['name']), None,
+            except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+                continue
+        name = data.get('name')
+        named = isinstance(name, str) and bool(name.strip())
+        if not named and not questions and not saved:
+            raise ValueError('There is nothing readable in this session.')
+        identifier = data.get('id')
+        session = cls(str(identifier) if identifier and isinstance(identifier, (str, int)) else uuid.uuid4().hex[:12],
+                      clean_name(name if named else t('Recovered session')), None,
                       {question.id: question for question in questions}, missing=saved)
         session.reopen()
         saved_tokens = clean_tokens(data.get('tokens'))
@@ -142,7 +161,11 @@ class Session:
 def clean_name(name):
     if not isinstance(name, str) or not name.strip():
         raise ValueError(t('Write a name for the session.'))
-    return ' '.join(name.split())[:MAX_NAME]
+    return ' '.join(readable(name).split())[:MAX_NAME]
+
+
+class NotSaved(OSError):
+    """Trying again would not save the sessions either; the message tells the person why."""
 
 
 class SessionStore:
@@ -151,6 +174,8 @@ class SessionStore:
         self.legacy = legacy
         # A file that could not be read nor copied is not saved over: it holds the whole history.
         self.protected = False
+        # What the person has to know when only a part of the file could be read.
+        self.notice = ''
 
     def read(self):
         """Returns (sessions, id of the active session)."""
@@ -162,21 +187,60 @@ class SessionStore:
             self.protected = True
             raise
         try:
-            data = json.loads(content.decode('utf-8'))
-            sessions = [Session.from_stored(item) for item in data['sessions']]
-            return sessions, data.get('active')
-        except (KeyError, TypeError, AttributeError, ValueError) as error:
+            text = content.decode('utf-8-sig', errors='replace')  # A damaged byte does not hide the rest.
+            data = json.loads(text)
+            sessions, complete = self.read_sessions(data['sessions'])
+            if data['sessions'] and not sessions:
+                raise ValueError('None of the sessions could be read.')
+            active = data.get('active')
+        except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as error:
             # The panel is going to save over this file: a copy is set aside first.
-            backup = self.path.with_name(f'{self.path.stem}.unreadable-{time.strftime("%Y%m%d-%H%M%S")}{self.path.suffix}')
-            try:
-                backup.write_bytes(content)
-                backup.chmod(0o600)
-            except OSError:
-                self.protected = True
-                raise ValueError(t('The saved sessions are invalid and a copy could not be set aside: check {path}.',
-                                   path=self.path)) from error
             raise ValueError(t('The saved sessions could not be read. A copy was left in {name}, '
-                               'inside the MeetInTune data folder.', name=backup.name)) from error
+                               'inside the MeetInTune data folder.', name=self.set_aside(content))) from error
+        if not complete or text.encode('utf-8', errors='replace') != content.removeprefix(BOM):
+            try:
+                self.notice = t('Part of the saved sessions could not be read. The rest is here and a copy of the '
+                                'whole file was left in {name}, inside the MeetInTune data folder.',
+                                name=self.set_aside(content))
+            except ValueError as error:
+                self.notice = str(error)
+        return sessions, active if isinstance(active, str) else None
+
+    @staticmethod
+    def read_sessions(stored):
+        """The sessions that can be read, and whether nothing was left out."""
+        sessions, complete = {}, True
+        for item in stored:
+            try:
+                session = Session.from_stored(item)
+            except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+                complete = False
+                continue
+            if session.id in sessions:
+                session.id = uuid.uuid4().hex[:12]
+            sessions[session.id] = session
+            name, context, questions = item.get('name'), item.get('context'), item.get('questions', [])
+            if not isinstance(name, str) or not name.strip() or not isinstance(context, (dict, type(None))) \
+                    or not isinstance(questions, list) or len(questions) != len(session.questions):
+                complete = False
+        return list(sessions.values()), complete
+
+    def set_aside(self, content):
+        """Keeps a copy of a damaged file and returns its name. Without a copy, the file is not saved over."""
+        try:
+            for copy in self.path.parent.glob(f'{self.path.stem}.unreadable-*'):
+                if copy.read_bytes() == content:
+                    return copy.name  # The panel was opened before and nothing has been saved since.
+            backup = self.path.with_name(f'{self.path.stem}.unreadable-{time.strftime("%Y%m%d-%H%M%S")}{self.path.suffix}')
+            if backup.exists():
+                backup = backup.with_name(f'{backup.stem}-{uuid.uuid4().hex[:4]}{backup.suffix}')
+            backup.write_bytes(content)
+            backup.chmod(0o600)
+            return backup.name
+        except OSError as error:
+            self.protected = True
+            raise ValueError(t('The saved sessions are invalid and a copy could not be set aside: check {path}.',
+                               path=self.path)) from error
 
     def read_legacy(self):
         """Turns the folder saved by earlier versions into the first session."""
@@ -190,17 +254,26 @@ class SessionStore:
 
     def save(self, sessions, active):
         if self.protected:
-            raise OSError('The sessions file could not be read, so it is not replaced.')
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.parent.name == SUPPORT.name:
-            self.path.parent.chmod(0o700)  # It holds questions and answers from meetings.
+            raise NotSaved(t('The sessions could not be saved to disk: the file of the earlier ones could not be read and '
+                             'stays as it was. Check {path} and open Meet in Tune again.', path=self.path))
+        data = {'active': active, 'sessions': [session.stored() for session in sessions]}
+        try:
+            content = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        except UnicodeEncodeError:
+            content = json.dumps(data).encode('ascii')  # Half a character, as `\ud83d` alone, can only be written escaped.
+        private_folder(self.path.parent)
         path = None
         try:
-            with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False, encoding='utf-8') as handle:
+            with tempfile.NamedTemporaryFile('wb', dir=self.path.parent, delete=False) as handle:
                 path = Path(handle.name)
-                json.dump({'active': active, 'sessions': [session.stored() for session in sessions]},
-                          handle, ensure_ascii=False)
+                handle.write(content)
             path.replace(self.path)  # Already closed: Windows does not let an open file be renamed.
         finally:
             if path:
                 path.unlink(missing_ok=True)
+
+
+def private_folder(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.name == SUPPORT.name:
+        folder.chmod(0o700)  # It holds questions and answers from meetings.

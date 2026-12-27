@@ -1,0 +1,305 @@
+"""The saved sessions, the thread that asks the questions, the start of the panel and what it does when something fails."""
+import io
+import json
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import wave
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from meetintune import i18n, system
+from meetintune.answer import Reply
+from meetintune.context import Context
+from meetintune.export import markdown
+from meetintune.meeting import Meeting
+from meetintune.parakeet import FILES, Parakeet
+from meetintune.server import serve
+from meetintune.sessions import Session, SessionStore
+from meetintune.transcription import Capture
+from meetintune.whisper import Whisper
+
+
+ANSWER = {'question': 'q', 'answer': 'Only the actions of the pilot.', 'source': 'docs/a.md:8', 'excerpt': ''}
+
+
+class Agent:
+    name = 'Claude Code'
+    web = True
+
+    def __init__(self, reply=None):
+        self.asked, self.reply = [], reply or (lambda _question: ANSWER)
+
+    def ask(self, _context, question):
+        self.asked.append(question)
+        return Reply(self.reply(question))
+
+    def interactive(self, _context):
+        return ['agent']
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        i18n.use('en')
+        self.addCleanup(i18n.use, 'en')
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        # What the panel says in the terminal is not part of the output of the tests.
+        self.terminal = io.StringIO()
+        quiet = patch('sys.stderr', self.terminal)
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        self.folder = self.root / 'project'
+        self.folder.mkdir()
+
+    def context(self, folder=None, **values):
+        return Context.from_values(folder or self.folder, allow=['broad'], **values)  # Windows: the temporary folder is in AppData.
+
+    def meeting(self, agent, session=None, **options):
+        meeting = Meeting({'claude': agent}, [session or Session.new('Daily', self.context())], **options)
+        self.addCleanup(meeting.close)
+        return meeting
+
+    def wait_for(self, condition, seconds=5):
+        end = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), end, 'The expected state was not reached.')
+            time.sleep(.02)
+
+    def hear(self, meeting, *questions):
+        with meeting.lock:
+            for question in questions:
+                meeting.enqueue_locked(question)
+
+    def statuses(self, meeting):
+        return [item['status'] for item in reversed(meeting.snapshot()['questions'])]
+
+    def api(self, meeting, path, values, transcriber=None):
+        server = serve(meeting, 0, transcriber or Whisper())
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            host = f'http://127.0.0.1:{server.server_port}'
+            request = Request(host + path, values and json.dumps(values).encode(), {'Content-Type': 'application/json', 'Origin': host})
+            with urlopen(request) as response:
+                return response.status, response.read().decode()
+        except HTTPError as error:
+            with error:
+                return error.code, json.load(error)['error']
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    # Text that cannot be written
+
+    def test_half_a_character_neither_stops_the_panel_nor_loses_what_follows(self):
+        store = SessionStore(self.root / 'sessions.json', self.root / 'project.json')
+        # The answer arrives as an agent may leave it, to check what is saved whatever the agents clean.
+        with patch('meetintune.meeting.shown', side_effect=lambda answer, _context: answer):
+            meeting = self.meeting(Agent(lambda _question: {**ANSWER, 'excerpt': '/[\ud83c-\ud83e]/ ñ'}), save=store.save)
+            self.hear(meeting, 'What does the emoji \ud83d filter accept?', 'Which job sends the mail?')
+            self.wait_for(lambda: self.statuses(meeting) == ['answered'] * 2)
+        self.assertEqual(meeting.rename_session(meeting.session.id, 'x\ud83d')['name'], 'x\ufffd')
+        context = meeting.save_context(str(self.folder), 'claude', vocabulary='Acme \udc00', allow=['broad'])['context']
+        self.assertEqual(context['vocabulary'], 'Acme \ufffd')
+        (self.root / 'sessions.json').read_bytes().decode('utf-8')
+        saved = SessionStore(self.root / 'sessions.json').read()[0][0]
+        self.assertEqual([(item.text, item.status) for item in saved.questions.values()],
+                         [('What does the emoji \ufffd filter accept?', 'answered'), ('Which job sends the mail?', 'answered')])
+        self.assertIn('## 1.', self.api(meeting, f'/api/export?session={meeting.session.id}', None)[1])
+
+    # The thread that asks
+
+    def test_an_unexpected_failure_leaves_its_question_in_error_and_the_rest_go_on(self):
+        def reply(question):
+            if 'first' in question:
+                raise KeyError('unexpected')
+            return ANSWER
+
+        meeting = self.meeting(Agent(reply))
+        self.hear(meeting, 'What does the first job do?', 'What does the second job do?')
+        self.wait_for(lambda: self.statuses(meeting) == ['error', 'answered'])
+        self.assertIn('KeyError', self.terminal.getvalue())
+
+        # Neither a thread that cannot start nor a phrase that cannot be read ends the one that asks.
+        start = threading.Thread.start
+        with patch.object(threading.Thread, 'start', side_effect=RuntimeError("can't start new thread")):
+            self.hear(meeting, 'What does the third job do?')
+            self.wait_for(lambda: self.statuses(meeting)[-1] == 'error')
+        self.assertIs(threading.Thread.start, start)
+        generation = meeting.command('start', 'microphone')['generation']
+        with patch.object(meeting, 'read_questions_locked', side_effect=MemoryError):
+            self.wait_for(lambda: 'MemoryError' in self.terminal.getvalue())
+        enqueue = meeting.enqueue_locked
+        with patch.object(meeting, 'enqueue_locked', side_effect=lambda text: enqueue(text) if 'fifth' in text else 1 / 0):
+            with meeting.lock:
+                meeting.inbox.extend({'type': 'question', 'text': f'What does the {name} job do?'} for name in ('fourth', 'fifth'))
+            self.wait_for(lambda: self.statuses(meeting) == ['error', 'answered', 'error', 'answered'])
+        self.assertTrue(meeting.worker.is_alive())
+        self.assertEqual(meeting.snapshot()['generation'], generation)
+
+    def test_says_that_the_sessions_are_not_saved_until_they_are(self):
+        store = SessionStore(self.root / 'sessions.json', self.root / 'project.json')
+        full = [True]
+
+        def save(*values):
+            if full:
+                raise OSError(28, 'No space left on device')
+            store.save(*values)
+
+        with patch('meetintune.meeting.SAVE_AGAIN', .2):
+            meeting = self.meeting(Agent(), save=save)
+            meeting.command('start', 'microphone')
+            self.hear(meeting, 'What does the job do?')
+            self.wait_for(lambda: self.statuses(meeting) == ['answered'])
+            message = meeting.command('stop')['message']
+            self.assertIn('could not be saved', message)
+            self.assertIn('Listening stopped.', message)
+            full.clear()
+            self.wait_for(lambda: meeting.snapshot()['message'] == 'Listening stopped.')
+        self.assertEqual(len(store.read()[0][0].questions), 1)
+        self.assertEqual(self.terminal.getvalue().count('No space left'), 1)
+
+    def test_a_failure_of_the_disk_is_not_explained_as_one_of_the_folder_picker(self):
+        class Engines(Whisper):
+            def select(self, _key):
+                raise OSError(28, 'No space left on device')
+
+        meeting = self.meeting(Agent())
+        self.assertIn('free space', self.api(meeting, '/api/transcription', {'engine': 'x'}, Engines())[1])
+        with patch('meetintune.server.choose_folder', side_effect=OSError):
+            self.assertIn('type the folder path', self.api(meeting, '/api/folder', {'x': 1})[1])
+
+    # The files of the data folder
+
+    def test_opens_what_can_be_read_of_a_damaged_file_and_keeps_a_copy(self):
+        question = {'id': 1, 'text': 'One?', 'status': 'no_answer', 'capturedAt': 1.0}
+        good = {'id': 'a', 'name': 'Good', 'context': {'workspace': str(self.root / 'missing')}, 'questions': [question]}
+        whole = lambda *sessions, active='a': json.dumps({'active': active, 'sessions': sessions})
+        odd = {**question, 'capturedAt': float('inf'), 'checked': 1e300, 'agent': ['x']}
+        cases = {
+            # name: (content, names and questions, whether something was lost)
+            'as saved': (whole(good), [('Good', 1)], False),
+            'active': (whole(good, active=[]), [('Good', 1)], False),
+            'odd values': (whole({**good, 'questions': [odd]}), [('Good', 1)], False),
+            'mark at the start': (b'\xef\xbb\xbf' + whole(good).encode(), [('Good', 1)], False),
+            'endless id': (whole({**good, 'questions': [question, {**question, 'id': float('inf')}]}), [('Good', 1)], True),
+            'without a name': (whole(good, {'id': 'b', 'name': '', 'questions': [question]}),
+                               [('Good', 1), ('Recovered session', 1)], True),
+            'nothing in one': (whole(good, 7, {'name': 3}), [('Good', 1)], True),
+            'same id': (whole(good, {**good, 'name': 'Copy'}), [('Good', 1), ('Copy', 1)], False),
+            'questions': (whole(good, {'id': 'b', 'name': 'B', 'questions': None}), [('Good', 1), ('B', 0)], True),
+            'a byte': (whole(good).encode().replace(b'One', b'O\xffe'), [('Good', 1)], True),
+        }
+        for name, (content, expected, lost) in cases.items():
+            with self.subTest(name):
+                folder = self.root / name.replace(' ', '-')
+                folder.mkdir()
+                file = folder / 'sessions.json'
+                file.write_bytes(content if isinstance(content, bytes) else content.encode())
+                original = file.read_bytes()
+                for _ in range(2):  # Opening again without saving anything does not leave another copy.
+                    store = SessionStore(file, folder / 'project.json')
+                    sessions, active = store.read()
+                    self.assertEqual([(item.name, len(item.questions)) for item in sessions], expected)
+                self.assertEqual([copy.read_bytes() for copy in folder.glob('*.unreadable-*')], [original] * lost)
+                self.assertEqual(bool(store.notice), lost)
+                self.assertIn('One?' if name != 'a byte' else 'O\ufffde?', markdown(sessions[0]))
+                meeting = Meeting({}, sessions, active, store.save)
+                self.addCleanup(meeting.close)
+                meeting.rename_session(meeting.session.id, 'Renamed')
+                self.assertEqual(len(SessionStore(file).read()[0]), len(expected))
+        nested = self.root / 'nested.json'
+        nested.write_text('{"sessions": ' + '[' * 200000 + ']' * 200000 + '}')
+        with self.assertRaisesRegex(ValueError, 'A copy was left'):
+            SessionStore(nested).read()
+
+    def test_a_partly_read_file_without_a_copy_is_not_saved_over(self):
+        file = self.root / 'sessions.json'
+        file.write_text(json.dumps({'sessions': [{'id': 'a', 'name': 'Good'}, 7]}))
+        original = file.read_bytes()
+        store = SessionStore(file)
+        with patch.object(Path, 'write_bytes', side_effect=PermissionError):
+            sessions, _active = store.read()
+        self.assertIn('could not be set aside', store.notice)
+        meeting = Meeting({}, sessions, None, store.save)
+        self.addCleanup(meeting.close)
+        message = meeting.rename_session('a', 'Other')['message']
+        self.assertIn('stays as it was', message)
+        self.assertNotIn('keeps trying', message)
+        self.assertEqual(file.read_bytes(), original)
+
+    def test_replaces_a_damaged_access_key(self):
+        file = self.root / 'access-key'
+        for damaged in (b'\xff\xfe\x00garbage', b'\x00' * 43, 'ñ'.encode() * 40):
+            file.write_bytes(damaged)
+            key = system.access_key(self.root)
+            self.assertRegex(key, r'\A[\w-]{43}\Z')
+            self.assertEqual(system.access_key(self.root), key)
+
+    @unittest.skipIf(system.NAME == 'windows', 'Windows protects the folder with the permissions of the profile.')
+    def test_the_data_folder_is_closed_to_other_accounts(self):
+        folder = self.root / 'home' / system.SUPPORT.name
+        with patch.object(system, 'SUPPORT', folder):
+            for write in (system.access_key, lambda: SessionStore(folder / 'sessions.json').save([], None)):
+                folder.mkdir(parents=True)
+                folder.chmod(0o755)
+                write()
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+                for file in folder.iterdir():
+                    self.assertEqual(file.stat().st_mode & 0o077, 0, file.name)
+                    file.unlink()
+                folder.rmdir()
+
+    # Promises of SECURITY.md
+
+    def test_deletes_the_audio_of_each_phrase(self):
+        output = io.BytesIO()
+        with wave.open(output, 'wb') as audio:
+            audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+            audio.writeframes(b'\x00\x00' * 64)
+        for name in FILES:
+            (self.root / name).write_text('')
+        engines = {'whisper': Whisper(self.root / FILES[0], 'whisper-cli', self.root / 'no-vad'), 'parakeet': Parakeet(self.root, 'sherpa')}
+        for module, engine in engines.items():
+            for fails in (False, True):
+                heard = []
+
+                def run(command, **_options):
+                    file = Path(command[command.index('-f') + 1] if '-f' in command else command[-1])
+                    self.assertEqual(file.read_bytes(), output.getvalue())
+                    heard.append(file)
+                    if fails:
+                        raise subprocess.TimeoutExpired(command, 25)
+                    return subprocess.CompletedProcess(command, 0, '', '')
+
+                with self.subTest(module, fails=fails), patch(f'meetintune.{module}.subprocess.run', side_effect=run):
+                    if fails:
+                        self.assertRaises(RuntimeError, engine.transcribe, output.getvalue())
+                    else:
+                        engine.transcribe(output.getvalue())
+                    self.assertEqual([file.parent.exists() for file in heard], [False])
+
+    def test_the_key_of_meeting_transcriber_only_goes_to_a_program_of_the_person(self):
+        (self.root / '.rpc-token').write_text('the-token')
+        for listening, sent in (('', 0), ('p123\n', 1)):
+            with patch('meetintune.transcription.TRANSCRIBER', self.root), patch('meetintune.transcription.build_opener') as opener, \
+                    patch('meetintune.transcription.subprocess.run',
+                          return_value=subprocess.CompletedProcess([], 0 if listening else 1, listening, '')) as looked:
+                opener.return_value.open.return_value = io.BytesIO(b'{"watching": true}')
+                if sent:
+                    self.assertEqual(Capture.watch(), {'watching': True})
+                    request = opener.return_value.open.call_args.args[0]
+                    self.assertEqual(request.get_header('Authorization'), 'Bearer the-token')
+                else:
+                    self.assertRaises(OSError, Capture.watch)
+                self.assertIn('-iTCP:9876', looked.call_args.args[0])
+                self.assertEqual(opener.return_value.open.call_count, sent)
+
+
+if __name__ == '__main__':
+    unittest.main()
