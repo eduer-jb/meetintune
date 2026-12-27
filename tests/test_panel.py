@@ -151,6 +151,13 @@ class PanelTest(unittest.TestCase):
                 given.append(repr(agent.interactive(context)))
                 self.assertNotIn('confidential-project', ''.join(given))
 
+    def test_the_message_of_the_panel_is_shown_in_its_language(self):
+        meeting = self.meeting()
+        meeting.command('start', 'microphone')
+        meeting.command('stop')
+        i18n.use('es')
+        self.assertEqual(meeting.snapshot()['message'], 'Escucha detenida.')
+
     def test_a_saved_note_is_shown_in_the_language_of_the_panel(self):
         note = i18n.t('Antigravity reached the usage limit of your account: {detail} Choose another agent until it resets.', detail='Resets in 3h.')
         meeting = self.meeting()

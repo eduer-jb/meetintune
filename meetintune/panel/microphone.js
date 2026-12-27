@@ -165,11 +165,13 @@ class LocalMicrophone {
     if (!capture.listened) return;
     if (this.request) {
       // What was being said when it stopped is the last thing that arrives: it always fits.
-      if (capture.stopped || this.queued.filter((item) => item.capture === capture).length < 4) this.queued.push(clip);
-      else this.onStatus(t('There is audio waiting to be checked. Wait for a pause before continuing.'));
+      if (capture.stopped || this.queued.filter((item) => item.capture === capture).length < 4) {
+        this.queued.push(clip);
+        this.tellChecking();
+      } else this.onStatus(t('There is audio waiting to be checked. Wait for a pause before continuing.'));
       return;
     }
-    const request = new AbortController();
+    const request = Object.assign(new AbortController(), { capture });
     this.request = request;
     this.tellChecking();
     try {
@@ -186,8 +188,8 @@ class LocalMicrophone {
         this.onStatus(continuation ? t('Listening to the rest of the question…') : this.waiting);
       }
     } catch (error) {
-      // Once stopped, a connection that fails is told by the panel itself.
-      if (!request.signal.aborted && capture === this.capture && !(capture.stopped && error instanceof TypeError)) this.onStatus(error.message);
+      // Once stopped, a connection that fails is told by the panel itself: here only the check is over.
+      if (!request.signal.aborted && capture === this.capture) this.onStatus((capture.stopped && error.offline && capture.message) || error.message);
     } finally {
       if (this.request === request) {
         this.request = null;
@@ -199,7 +201,9 @@ class LocalMicrophone {
 
   tellChecking() {
     const { stopped, message } = this.capture;
-    if (stopped && message && this.request) this.onStatus(`${message} ${t('Checking the last thing it heard…')}`);
+    // The phrase in progress may be from the previous turn of listening.
+    const checking = [this.request, ...this.queued].some((item) => item?.capture === this.capture);
+    if (stopped && message && checking) this.onStatus(`${message} ${t('Checking the last thing it heard…')}`);
   }
 
   // Releases the microphone and the shared audio at once. What was already recorded is still transcribed.

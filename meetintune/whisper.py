@@ -106,7 +106,11 @@ class Whisper:
 
 def clear_leftovers(folder=None):
     """Deletes the audio that a panel killed in the middle of a transcription left in the temporary folder."""
-    for path in Path(folder or tempfile.gettempdir()).glob(f'{AUDIO_FOLDER}*'):
+    try:
+        leftovers = list(Path(folder or tempfile.gettempdir()).glob(f'{AUDIO_FOLDER}*'))
+    except OSError:  # With a full disk there is no temporary folder, and the panel opens all the same.
+        return
+    for path in leftovers:
         try:
             found = path.lstat()
             # Only a real folder of this user: neither a link (or a Windows junction) nor what another account put there.

@@ -1,6 +1,5 @@
 import os
 import subprocess
-import sys
 import threading
 import time
 from collections import deque
@@ -121,7 +120,7 @@ class Meeting:
         return {'live': context is not None, 'context': context, 'state': self.state,
                 'generation': self.generation, 'seconds': seconds, 'input': self.source,
                 'processing': bool(self.reviewing.intersection(self.questions)),
-                'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), message))),
+                'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), retold(message)))),
                 'questions': [{**question.public(), 'note': retold(question.note)} for question in reversed(self.questions.values())],
                 'session': self.session.id, 'name': self.session.name,
                 'sessions': [session.summary() for session in self.sessions.values()],
@@ -303,8 +302,7 @@ class Meeting:
             self.unsaved = ''
         except Exception as error:  # Whatever it is, the panel goes on, says it and tries again.
             if not self.unsaved:
-                print(cleaned(error) if isinstance(error, NotSaved) else f'{t(UNSAVED)} {type(error).__name__}: {cleaned(error)}',
-                      file=sys.stderr, flush=True)
+                system.log(cleaned(error) if isinstance(error, NotSaved) else f'{t(UNSAVED)} {type(error).__name__}: {cleaned(error)}')
             self.unsaved = str(error) if isinstance(error, NotSaved) else UNSAVED
             self.save_again = time.monotonic() + SAVE_AGAIN
 
@@ -417,7 +415,9 @@ class Meeting:
             if heard.stopped is None:
                 self.inbox.append({'type': 'question', 'channel': 'mic', 'text': question})
             elif heard.session.id in self.sessions:
-                self.enqueue_locked(question, heard.session, heard.context)
+                heard.session.reopen()
+                # Said before there was a context: the one saved since then answers it, as its "Ask" button would.
+                self.enqueue_locked(question, heard.session, heard.context or heard.session.context)
 
     def settle_heard_locked(self, closing=False):
         """Asks the openings whose rest never came, and closes the turns of listening that have nothing left to send."""
@@ -457,7 +457,7 @@ class Meeting:
             try:
                 self.follow()
             except Exception as error:  # Without this thread no question would be asked again, and nobody would know why.
-                print(f'{type(error).__name__}: {cleaned(error)}', file=sys.stderr, flush=True)
+                system.log(f'{type(error).__name__}: {cleaned(error)}')
 
     def follow(self):
         while not self.closed.wait(.3):
@@ -502,7 +502,7 @@ class Meeting:
                 for question in [text] if kind == 'question' else extract_questions(text, self.language):
                     self.enqueue_locked(question)
             except Exception as error:  # The rest of what was heard is still read.
-                print(f'{type(error).__name__}: {cleaned(error)}', file=sys.stderr, flush=True)
+                system.log(f'{type(error).__name__}: {cleaned(error)}')
 
     def enqueue_locked(self, text, session=None, context=None):
         """Without `session`, the question belongs to the open one and its context."""
@@ -576,7 +576,7 @@ class Meeting:
             reason = f'TimeoutExpired, {error.timeout:g} s' if status == 'timeout' else cleaned(error)
             if not isinstance(error, (RuntimeError, OSError, subprocess.TimeoutExpired)):
                 reason = f'{type(error).__name__}: {reason}'
-            print(t('Question {id} got no answer: {error}', id=question.id, error=reason), file=sys.stderr, flush=True)
+            system.log(t('Question {id} got no answer: {error}', id=question.id, error=reason))
             if isinstance(error, RuntimeError):
                 note = cleaned(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
             elif not context.workspace.is_dir():

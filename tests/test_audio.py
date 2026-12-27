@@ -183,6 +183,31 @@ class AudioTest(unittest.TestCase):
             meeting.accept_mic_text(generation, '¿Qué job sincroniza los usuarios?')
         self.assertEqual((dict(second.questions), self.agent.asked), ({}, []))
 
+    def test_a_late_question_uses_the_context_saved_meanwhile(self):
+        session = Session.new('daily')
+        meeting = Meeting({'claude': self.agent}, [session], session.id)
+        self.addCleanup(meeting.close)
+        (self.root / 'daily').mkdir()
+        generation = meeting.command('start', 'microphone')['generation']
+        with meeting.transcribing(generation):
+            meeting.command('stop')
+            meeting.save_context(str(self.root / 'daily'), 'claude')
+            meeting.accept_mic_text(generation, '¿Qué job sincroniza los usuarios?')
+        self.wait_for(lambda: self.agent.asked == [('daily', '¿Qué job sincroniza los usuarios?')])
+        self.assertEqual(meeting.snapshot()['message'], '')
+
+    def test_an_audio_that_is_refused_says_why(self):
+        with serve(self.meeting('daily'), 0, Whisper()) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+            host = f'http://127.0.0.1:{server.server_port}'
+            for _ in range(4):  # Without reading the audio, the connection was cut at times before the reason arrived.
+                with self.assertRaises(HTTPError) as refused:
+                    urlopen(Request(f'{host}/api/audio', recording(175000), {'Content-Type': 'audio/wav', 'Origin': host,
+                                                                             'X-MeetInTune-Generation': '9'}))
+                with refused.exception as error:
+                    self.assertIn('no longer active', json.load(error)['error'])
+
     def test_an_opening_left_when_listening_stops_is_asked(self):
         meeting = self.meeting('daily')
         generation = meeting.command('start', 'microphone')['generation']

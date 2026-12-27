@@ -153,6 +153,13 @@ class AgentsTest(unittest.TestCase):
         for settings in self.prepared(self.settings(self.root / 'other', json={}), extensions=True)[1]:
             self.assertEqual(verdict(settings, 'opencode_worktree_create'), 'deny')
             self.assertNotIn('*', [rule['action'] for rule in settings['permissions']])
+        # What the person opens for their own use does not open the files with credentials here, nor an example they denied.
+        for effect, example in (('allow', 'allow'), ('deny', 'deny')):
+            source = self.settings(self.root / effect, json={'permissions': [{'action': 'read', 'resource': '*', 'effect': effect}]})
+            for extensions in (False, True):
+                settings = self.prepared(source, extensions=extensions)[1][0]
+                self.assertEqual({verdict(settings, 'read', name) for name in ('.env', 'a/.env.local')}, {'deny'})
+            self.assertEqual(verdict(self.prepared(source)[1][0], 'read', '.env.example'), example)
         # The "Secret files" permission of the session also counts for OpenCode, and not without a folder.
         for options, effect in (({}, 'allow'), ({'extensions': True}, 'allow'), ({'sources': 'web'}, 'deny')):
             settings = self.prepared(self.settings(self.root / 'other', json={}), secrets=True, **options)[1][0]
@@ -240,14 +247,12 @@ class AgentsTest(unittest.TestCase):
         self.assertIn('configuraci', related(folder, '¿Dónde está la configuracion?').splitlines()[0])
 
     def test_a_terminal_that_does_not_open_leaves_no_question_behind(self):
-        before = set(Path(tempfile.gettempdir()).glob('meetintune-follow-*'))
-
         def fails(_script):
             raise OSError('no terminal')
 
-        with self.assertRaisesRegex(RuntimeError, 'terminal could not be opened'):
+        with patch.object(tempfile, 'tempdir', str(self.root)), self.assertRaisesRegex(RuntimeError, 'terminal could not be opened'):
             launch(['claude'], self.root, 'private', fails, 'linux')
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob('meetintune-follow-*')) - before, set())
+        self.assertEqual(list(self.root.glob('meetintune-follow-*')), [])
 
     # The programs
 

@@ -133,6 +133,73 @@ test('the changes without saving come back with their session and after reloadin
   assert.equal(message(), '');
 });
 
+test('changes without saving never bring back what another tab changed', async () => {
+  const server = local({ contexts: [{ ...CONTEXT, allow: ['secrets'] }] });
+  const page = await open(server.answer);
+  const allowed = () => page.root.querySelectorAll('input[name="allow"]').filter(({ checked }) => checked).map(({ value }) => value);
+  page.run('mic.start = async () => {}');
+  page.type(page.$('#vocabulary'), 'Kafka');
+  server.active.context = { ...CONTEXT, workspace: '/work/web' };
+  await page.refresh();
+  assert.deepEqual([allowed(), page.$('#workspace').value, page.$('#vocabulary').value, page.$('#context-message').textContent],
+    [[], '/work/web', 'Kafka', 'Unsaved changes.']);
+  server.active.context = { ...server.active.context, workspace: '/work/app' };  // And right before this one saves.
+  await page.run(`listen('microphone')`);
+  assert.deepEqual(server.active.context, { ...CONTEXT, workspace: '/work/app', vocabulary: 'Kafka' });
+
+  await page.run(`control('stop')`);
+  page.type(page.$('#vocabulary'), 'Redis');
+  server.active.context = { ...server.active.context, vocabulary: 'Redis' };
+  await page.refresh();
+  assert.equal(page.$('#context-message').textContent, '');
+  // The conversation belongs to the folder it was written for.
+  page.type(page.$('#session'), 'payments');
+  server.active.context = { ...server.active.context, agent: 'codex' };
+  await page.refresh();
+  assert.deepEqual([page.run('selectedAgent()'), page.$('#session').value], ['claude', 'payments']);
+});
+
+test('listening with the folder emptied keeps the saved one and what the form says', async () => {
+  const server = local({ contexts: [CONTEXT] });
+  const page = await open(server.answer);
+  page.run('mic.start = async () => {}');
+  page.type(page.$('#workspace'), '');
+  page.type(page.$('#vocabulary'), 'Kafka');
+  await page.run(`listen('microphone')`);
+  assert.deepEqual(server.active.context, { ...CONTEXT, vocabulary: 'Kafka' });
+  assert.equal(server.calls.at(-1).vocabulary, 'Kafka');
+});
+
+test('the answer being read stays on its page when questions arrive', async () => {
+  const server = local({ questions: [5, 4, 3, 2, 1].map((id) => question(id)) });
+  const page = await open(server.answer);
+  const shown = () => page.root.querySelectorAll('#history-list .history-item h3').map((title) => title.textContent.match(/\d+/)[0]).join();
+  const arrive = async (id) => { server.active.questions = [question(id), ...server.active.questions]; await page.refresh(); };
+  const list = page.$('#history-list');
+  list.getBoundingClientRect = () => ({ top: -800, bottom: 300 });
+  list.children.forEach((card, index) => { card.getBoundingClientRect = () => ({ top: -800 + index * 250, bottom: -550 + index * 250 }); });
+  await arrive(6);
+  assert.equal(shown(), '6,5,4,3,2,1');
+  list.getBoundingClientRect = () => ({ top: 200, bottom: 1700 });  // Back at the top: the page is as long as the others.
+  await arrive(7);
+  assert.equal(shown(), '7,6,5,4,3');
+});
+
+test('a refused start is not kept on screen once the other tab stops', async () => {
+  const server = local();
+  const page = await open(server.answer);
+  const answer = server.answer;
+  server.listening = 'running';
+  await page.refresh();
+  server.answer = async (path, body) => (path === '/api/listen' ? refuse('Listening is already on, maybe in another tab.') : answer(path, body));
+  const other = await open((path, body) => server.answer(path, body));
+  await other.run(`listen('microphone')`);
+  assert.deepEqual([other.$('#speech').hidden, other.$('#speech-status').textContent], [false, 'Listening is already on, maybe in another tab.']);
+  server.listening = 'idle';
+  await other.refresh();
+  assert.equal(other.$('#speech').hidden, true);
+});
+
 test('"Web only" keeps the folder of the form out of sight', async () => {
   const server = local({ contexts: [CONTEXT] });
   const page = await open(server.answer);

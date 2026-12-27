@@ -223,7 +223,9 @@ class SessionStore:
             sessions[session.id] = session
             name, context, questions = item.get('name'), item.get('context'), item.get('questions', [])
             if not isinstance(name, str) or not name.strip() or not isinstance(context, (dict, type(None))) \
-                    or not isinstance(questions, list) or len(questions) != len(session.questions):
+                    or not isinstance(questions, list) or len(questions) != len(session.questions) \
+                    or sum(bool(question.get('suggestion')) for question in questions) \
+                    != sum(bool(question.suggestion) for question in session.questions.values()):
                 complete = False
         return list(sessions.values()), complete
 
@@ -317,8 +319,11 @@ class ProfileLock:
     def tell(self, port):
         """Writes where the panel is open, or that it is not open anymore."""
         if self.handle:
-            self.handle.seek(0)
-            self.handle.write(f'{port or "":<{self.WIDTH}}'.encode())
+            try:
+                self.handle.seek(0)
+                self.handle.write(f'{port or "":<{self.WIDTH}}'.encode())
+            except OSError:
+                pass  # The disk is full: the sessions are still reserved, only the address is missing.
 
     def release(self):
         if self.handle:

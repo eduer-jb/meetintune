@@ -21,7 +21,7 @@ DENIED = ('edit', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'genera
 # The only tools of a query with a folder; without one there is nothing to read on this computer.
 LOCAL = ('read', 'glob', 'grep', 'list')
 # OpenCode also has tools to create worktrees, move or rename its sessions, make videos… and each version brings more:
-# whatever is not named in a rule is denied. The rules that come later win, so the files with credentials go last.
+# whatever is not named in a rule is denied. The rules that come later win: the files with credentials go after those of the person.
 NOTHING_ELSE = {'action': '*', 'resource': '*', 'effect': 'deny'}
 CREDENTIALS = [{'action': 'read', 'resource': resource, 'effect': effect}
                for resource, effect in (('*.env', 'deny'), ('*.env.*', 'deny'), ('*.env.example', 'allow'))]
@@ -74,12 +74,17 @@ def read_only(settings, sources='folder', extensions=False, secrets=False):
         if secrets and sources != 'web':  # OpenCode asks before reading an `.env`, and in a query nobody can answer.
             rules.append({'action': 'read', 'resource': '*', 'effect': 'allow'})
         rules += [{'action': action, 'resource': '*', 'effect': 'deny'} for action in OWN_TOOLS]
+        if not secrets:
+            rules += [rule for rule in CREDENTIALS if rule['effect'] == 'deny']
     else:
         allowed = LOCAL if sources != 'web' else ()
-        rules = [NOTHING_ELSE, *({'action': action, 'resource': '*', 'effect': 'allow'} for action in allowed), *(() if secrets else CREDENTIALS),
+        # `.env.example` is a file like the others: with some reading denied by the person, nothing allows it again.
+        limits = any(isinstance(rule, dict) and rule.get('action') in ('read', '*') and rule.get('effect') != 'allow' for rule in own['permissions'])
+        rules = [NOTHING_ELSE, *({'action': action, 'resource': '*', 'effect': 'allow'} for action in allowed),
                  # What the person denies is still denied; what they allow does not add tools to a query.
                  *(rule for rule in own['permissions'] if isinstance(rule, dict) and
-                   (rule.get('effect') == 'deny' or rule.get('action') in allowed)), *rules]
+                   (rule.get('effect') == 'deny' or rule.get('action') in allowed)),
+                 *(() if secrets or sources == 'web' else CREDENTIALS if not limits else CREDENTIALS[:2]), *rules]
         own['permissions'] = []
     # Its automations run prompts and commands on a timer: a query does not start the ones that are due.
     permissions = [*own['permissions'], *rules]

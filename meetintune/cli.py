@@ -125,7 +125,7 @@ def main():
             sessions.append(Session.new(t('New session')))
             active = sessions[-1].id
     except (ValueError, OSError) as error:
-        initial_message = str(error)
+        initial_message = ' '.join(filter(None, (initial_message, str(error))))
 
     def detect():
         agents = {}

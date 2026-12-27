@@ -128,6 +128,7 @@ class QuestionHistory {
       const step = Number(event.target.closest('button')?.dataset.step);
       if (!step) return;
       this.page += step;
+      this.turning = true;
       this.render(this.questions);
       // On the first or the last page the button pressed turns off: the focus goes to the other one.
       if (event.target.disabled) pager.querySelector('button:not(:disabled)')?.focus();
@@ -147,9 +148,12 @@ class QuestionHistory {
     const focused = this.list.contains(document.activeElement) ? document.activeElement : null;
     const place = Array.from(this.list.children).findIndex((element) => element.contains(focused));
     const settle = this.hold();
+    const reading = this.reading();
     const pages = Math.max(1, Math.ceil(questions.length / this.pageSize));
     this.page = Math.min(Math.max(this.page, 0), pages - 1);
-    const visible = questions.slice(this.page * this.pageSize, (this.page + 1) * this.pageSize);
+    // The answer being read does not go to the next page because a question arrived: the page is longer meanwhile.
+    const last = Math.max((this.page + 1) * this.pageSize, questions.findIndex(({ id }) => id === reading) + 1);
+    const visible = questions.slice(this.page * this.pageSize, last);
     const ids = new Set(visible.map(({ id }) => id));
     for (const id of this.cards.keys()) {
       if (!ids.has(id)) this.cards.delete(id);
@@ -178,6 +182,23 @@ class QuestionHistory {
       : t('Page {page} of {pages} · {count} questions', values);
     const status = this.pager.querySelector('.pager-label');
     if (status.textContent !== label) status.textContent = label;
+  }
+
+  // The last question in sight if the person went down the list, or the one with the focus or the selected text.
+  reading() {
+    const cards = Array.from(this.cards.entries()).filter(([, { element }]) => element.isConnected);
+    if (this.turning || !cards.length) {
+      this.turning = false;
+      return null;
+    }
+    const selected = document.getSelection?.();
+    const down = this.list.getBoundingClientRect().top < 0;
+    const inUse = cards.filter(([, { element }]) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return top < window.innerHeight && bottom > 0 && (down || element.contains(document.activeElement)
+        || (selected && !selected.isCollapsed && element.contains(selected.anchorNode)));
+    });
+    return inUse.length ? Math.min(...inUse.map(([id]) => id)) : null;
   }
 
   // A question that arrives on top does not move the answer being read. Chrome and Firefox do it on their own.
