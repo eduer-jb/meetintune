@@ -7,7 +7,7 @@ const session = $('session');
 const agentModel = $('agent-model');
 const modelChoices = new ChoiceList(agentModel, $('agent-model-list'), (model) => {
   wantedModel = model;
-  render();
+  edited();
 });
 const agentOptions = Array.from(document.querySelectorAll('input[name="agent"]'));
 const languageOptions = Array.from(document.querySelectorAll('input[name="language"]'));
@@ -17,7 +17,7 @@ const selectedSources = () => sourceOptions.find((option) => option.checked)?.va
 // A function, because the texts are translated once the catalog is loaded.
 const sourceHint = (sources) => ({
   folder: t('The agent answers only with the files in the folder. Nothing is searched on the internet.'),
-  both: t('It answers with the folder and searches the web for what is not there. Searches go out to the internet, without content from your files.'),
+  both: t('It answers with the folder and searches the web for what is not there. The agent is told not to put content from your files in its searches, but nothing blocks it: for a confidential project, choose "Folder only".'),
   web: t('It uses no folder: it answers with web searches and cites the page. The question it heard goes out to the internet.')
 })[sources];
 const questionCount = (count) => (count === 1 ? t('{count} question', { count }) : t('{count} questions', { count }));
@@ -32,8 +32,15 @@ let busy = false;
 let micGeneration = null;
 let revision = 0;
 let lastForm = '';
+// The last message about an action and where it goes: next to the control that caused it.
+let note = { place: 'context-message', text: '', failed: false };
+let failures = 0;
+// The listening that was on when the connection was lost: the server still counts it as active.
+let lostGeneration = null;
 // What the person chose in the form, even if the selected agent does not allow it: back on one that does, it reappears.
 let wantedSources = 'folder';
+// In "Web only" the field of the folder says that it is not used, and the folder waits here.
+let restingFolder = '';
 let formAgent = 'claude';
 const linkedByAgent = {};
 const modelByAgent = {};
@@ -44,6 +51,7 @@ const loadingModels = new Set();
 let wantedModel = '';
 let engineNote = null;
 let lastSessions = '';
+let shownSession = null;
 let rowMode = null;
 let lastDelete = -Infinity;
 
@@ -92,7 +100,7 @@ async function api(path, body) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(path, options);
+  const response = await fetch(path, options).catch(() => { throw new Error(t('The local process is not available.')); });
   let result;
   try {
     result = await response.json();
@@ -106,7 +114,9 @@ async function api(path, body) {
 }
 
 function sessionRow({ id, name, questions, agent, folder, sources, tokens }, listening) {
-  const item = $('session-item').content.firstElementChild.cloneNode(true);
+  // The row is kept: replacing it would close the editor or drop the click that is on it.
+  const item = Array.from(sessionList.children).find((row) => row.dataset.id === id)
+    || $('session-item').content.firstElementChild.cloneNode(true);
   const mode = rowMode?.id === id ? rowMode.mode : null;
   const row = item.querySelector('.session-row');
   item.dataset.id = id;
@@ -131,9 +141,13 @@ function sessionRow({ id, name, questions, agent, folder, sources, tokens }, lis
   summary.hidden = !questions;
   item.querySelector('[data-tool="delete"]').disabled = listening;
   row.hidden = item.querySelector('.session-tools').hidden = Boolean(mode);
+  const input = item.querySelector('input');
+  if (input.closest('.session-edit').hidden) input.value = name;
   for (const editor of item.querySelectorAll('.session-edit')) editor.hidden = editor.dataset.mode !== mode;
-  item.querySelector('input').value = rowMode?.draft ?? name;
-  item.querySelector('p').textContent = !questions ? t('Delete "{name}"?', { name })
+  const failure = item.querySelector('.session-error');
+  failure.hidden = !(mode && rowMode.error);
+  failure.textContent = failure.hidden ? '' : rowMode.error;
+  item.querySelector('.session-question').textContent = !questions ? t('Delete "{name}"?', { name })
     : questions === 1 ? t('Delete "{name}" and its question?', { name })
       : t('Delete "{name}" and its {count} questions?', { name, count: questions });
   return item;
@@ -162,7 +176,7 @@ const questionHistory = new QuestionHistory({
   list: $('history-list'), template: $('question-card'), pager: $('pager'),
   onFollow: async (id) => {
     try {
-      const { opened } = await api('/api/questions', { action: 'open', id });
+      const { opened } = await api('/api/questions', { action: 'open', id, session: state.session });
       return t('{agent} opened in Terminal with this question.', { agent: opened });
     } catch (error) {
       return error.message;
@@ -170,7 +184,7 @@ const questionHistory = new QuestionHistory({
   },
   onAsk: async (id) => {
     try {
-      state = await api('/api/questions', { action: 'ask', id });
+      state = await api('/api/questions', { action: 'ask', id, session: state.session });
       render();
       return '';
     } catch (error) {
@@ -181,11 +195,13 @@ const questionHistory = new QuestionHistory({
     // After a delete, the next card moves up under the pointer: a double click must not delete it too.
     if (performance.now() - lastDelete < 500) return;
     lastDelete = performance.now();
-    run(async () => {
-      state = await api('/api/questions', { action: 'delete', id });
-    }, (error) => {
-      state.message = error.message;
-    });
+    let failure = '';
+    return run(async () => {
+      const inHistory = $('history-list').contains(document.activeElement);
+      state = await api('/api/questions', { action: 'delete', id, session: state.session });
+      render();
+      if (inHistory && !(state.questions || []).length) $('empty').focus({ preventScroll: true });
+    }, (error) => { failure = error.message; }).then(() => failure);
   }
 });
 
@@ -209,36 +225,41 @@ const mic = new LocalMicrophone(micStatus, (text) => {
 
 function renderSessions(locked, listening) {
   const sessions = state.sessions || [];
-  const sessionsKey = JSON.stringify([sessions, state.session, rowMode?.id, rowMode?.mode, listening]);
+  const sessionsKey = JSON.stringify([sessions, state.session, rowMode, listening]);
   if (sessionsKey !== lastSessions) {
-    const focused = sessionList.contains(document.activeElement);
-    const editing = sessionList.querySelector('.session-edit[data-mode="rename"]:not([hidden]) input');
-    if (rowMode && editing) rowMode.draft = editing.value;
-    sessionList.replaceChildren(...sessions.map((item) => sessionRow(item, listening)));
-    const editor = sessionList.querySelector('.session-edit:not([hidden])');
+    const focused = sessionList.contains(document.activeElement) ? document.activeElement : null;
+    arrange(sessionList, sessions.map((item) => sessionRow(item, listening)));
     const current = sessionList.querySelector('[aria-current="true"]');
-    if (focused) (editor?.querySelector('input, [data-confirm]') || current)?.focus();
-    else current?.scrollIntoView({ block: 'nearest' });
+    if (focused && (!focused.isConnected || focused.closest('[hidden]'))) {
+      const own = focused.isConnected && focused.closest('.session-item').querySelector('.session-row:not([hidden])');
+      (own || current)?.focus({ preventScroll: true });
+    }
+    if (current && shownSession !== state.session) {
+      // Only the list moves: `scrollIntoView` would also move the page under whoever reads an answer.
+      const [list, row] = [sessionList, current].map((element) => element.getBoundingClientRect());
+      sessionList.scrollTop += Math.min(0, row.top - list.top) || Math.max(0, row.bottom - list.bottom);
+      shownSession = state.session;
+    }
     lastSessions = sessionsKey;
   }
   // The name is not part of the form: renaming the session does not discard what is being typed.
   const formKey = JSON.stringify([state.session, state.context]);
   if (formKey !== lastForm) {
-    workspace.value = state.context?.workspace || '';
-    session.value = state.context?.session || '';
-    wantedModel = state.context?.model || '';
-    $('vocabulary').value = state.context?.vocabulary || '';
-    // Without a saved context, the first installed agent: a missing one could not be saved.
-    const agent = state.context?.agent || agentOptions.find((option) => option.value in (state.agents || {}))?.value || 'claude';
-    formAgent = agent;
-    wantedSources = state.context?.sources || 'folder';
+    const form = drafts.get(state.session) || savedForm();
+    workspace.value = form.workspace;
+    restingFolder = '';
+    session.value = form.session;
+    wantedModel = form.model;
+    $('vocabulary').value = form.vocabulary;
+    formAgent = form.agent;
+    wantedSources = form.sources;
     for (const key of Object.keys(linkedByAgent)) delete linkedByAgent[key];
     for (const key of Object.keys(modelByAgent)) delete modelByAgent[key];
-    for (const option of agentOptions) option.checked = option.value === agent;
-    for (const option of languageOptions) option.checked = option.value === (state.context?.language || 'es');
-    for (const option of replyOptions) option.checked = option.value === (state.context?.reply || 'same');
-    for (const option of sourceOptions) option.checked = option.value === (state.context?.sources || 'folder');
-    for (const option of allowOptions) option.checked = (state.context?.allow || []).includes(option.value);
+    for (const option of agentOptions) option.checked = option.value === form.agent;
+    for (const option of languageOptions) option.checked = option.value === form.language;
+    for (const option of replyOptions) option.checked = option.value === form.reply;
+    for (const option of sourceOptions) option.checked = option.value === form.sources;
+    for (const option of allowOptions) option.checked = form.allow.includes(option.value);
     lastForm = formKey;
   }
   for (const control of [workspace, session, agentModel, $('vocabulary'), $('save-context'), $('new-session')]) control.disabled = locked;
@@ -259,7 +280,14 @@ function renderSessions(locked, listening) {
     ? ` ${t('OpenCode searches through another company: Exa, unless your OpenCode settings name another.')}` : '';
   write('sources-hint', searches || !connected ? sourceHint(selectedSources()) + another
     : `${sourceHint('folder')} ${t('{agent} cannot search the web from the panel yet.', { agent: agentNames[selectedAgent()] })}`);
-  if (onlyWeb) workspace.disabled = true;
+  if (onlyWeb) {
+    workspace.disabled = true;
+    restingFolder = workspace.value || restingFolder;
+    workspace.value = '';
+  } else if (restingFolder) {
+    workspace.value = restingFolder;
+    restingFolder = '';
+  }
   workspace.placeholder = onlyWeb ? t('Not used with "Web only"') : t('Folder path');
   $('choose-folder').disabled = (connected && locked) || onlyWeb;
   const unlinked = (state.unlinked || []).includes(selectedAgent());
@@ -377,11 +405,15 @@ function render() {
   const inMeeting = mic.active && mic.mode === 'meeting';
   const onMicrophone = mic.active && !inMeeting;
   const configured = connected && Boolean(state.context);
-  const agentName = agentNames[state.context?.agent || selectedAgent()];
+  const agent = state.context?.agent || selectedAgent();
+  const agentName = agentNames[agent];
+  const installed = agent in (state.agents || {});
+  const lost = !connected && Boolean(state.session);
   const questions = state.questions || [];
   document.querySelector('.signal').dataset.state = mic.active || running ? 'running' : state.state;
   write('preview-label', inMeeting ? t('Listening to the meeting') : onMicrophone ? t('Microphone on')
-    : needsKey ? t('No access key') : configured ? t('{agent} linked', { agent: agentName }) : t('No context folder'));
+    : needsKey ? t('No access key') : lost ? t('No connection') : !configured ? t('No context folder')
+      : installed ? t('{agent} linked', { agent: agentName }) : t('{agent} not installed', { agent: agentName }));
   write('state', inMeeting ? t('Listening to the meeting') : onMicrophone ? t('Listening to the microphone')
     : paused ? t('Paused')
       : running ? (state.lastText ? t('Question detected') : t('Waiting for questions')) : t('Listening stopped'));
@@ -404,6 +436,7 @@ function render() {
   write('elapsed', `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`);
 
   renderSessions(!connected || active || busy, active);
+  renderNote();
   write('notice', needsKey || (!connected
     ? t('The folder picker and the microphone are in the local panel.')
     : t('Each session keeps its own folder, agent and questions. The linked conversation is optional.')));
@@ -416,7 +449,7 @@ function render() {
   if (questionHistory.session !== state.session) questionHistory.reset();
   questionHistory.session = state.session;
   if (state.system) Object.assign(document.documentElement.dataset, { os: state.system, arch: state.arch });
-  questionHistory.render(questions);
+  questionHistory.render(questions, { agent: agentName, saved: Boolean(state.context), installed });
   $('empty').hidden = questions.length > 0;
   write('empty', needsKey || state.message || (configured
     ? t('Questions left open in the call appear here, each with a suggested answer. The newest comes first.')
@@ -466,6 +499,7 @@ async function refresh() {
     const next = await api('/api/status');
     if (busy || snapshotRevision !== revision) return;
     connected = true;
+    failures = 0;
     // The local process restarted or the panel changed: reload so the old code does not keep running.
     if (build && next.build && next.build !== build && !mic.active) return location.reload();
     build = build || next.build;
@@ -483,28 +517,41 @@ async function refresh() {
       micStatus(state.message || t('Listening ended.'));
     }
     render();
+    if (lostGeneration !== null && state.state === 'running' && state.generation === lostGeneration) await control('stop');
+    else lostGeneration = null;
   } catch {
     if (needsKey) render();
-    if (connected && snapshotRevision === revision) {
+    // A single check that fails is not a lost connection: the microphone and what is on screen stay.
+    if (connected && snapshotRevision === revision && (needsKey || ++failures >= 3)) {
       connected = false;
       if (micGeneration !== null) {
+        lostGeneration = micGeneration;
         micGeneration = null;
         mic.stop();
         micStatus(t('The connection to the local process was lost. Listening stopped.'));
       }
-      state = { state: 'idle', seconds: 0, context: null, message: t('The connection to the local process was lost.') };
+      state = { ...state, state: 'idle', message: t('The connection to the local process was lost.') };
       render();
     }
   }
 }
 
-// The message under the form says whether it went well or not: with the same look, an error reads as a success.
-function tell(message, failed = false) {
-  write('context-message', message);
-  $('context-message').toggleAttribute('data-warning', failed);
+function tell(text, { failed = false, place = 'context-message' } = {}) {
+  note = { place, text, failed };
+  renderNote();
 }
 
-async function run(action, report = (error) => tell(error.message, true)) {
+// The message says whether it went well or not: with the same look, an error reads as a success.
+function renderNote() {
+  for (const place of ['session-message', 'folder-message', 'agent-message', 'context-message']) {
+    const unsaved = place === 'context-message' && !(note.place === place && note.text) && drafts.has(state.session);
+    write(place, unsaved ? t('Unsaved changes.') : note.place === place ? note.text : '');
+    $(place).toggleAttribute('data-warning', !unsaved && note.failed);
+    $(place).toggleAttribute('data-quiet', unsaved);
+  }
+}
+
+async function run(action, report = (error) => tell(error.message, { failed: true })) {
   if (busy) return;
   // During the action the controls are disabled and the browser takes focus away from them: afterwards it goes back.
   const focused = document.activeElement;
@@ -519,13 +566,13 @@ async function run(action, report = (error) => tell(error.message, true)) {
     busy = false;
     render();
     if (focused && focused !== document.body && document.activeElement === document.body
-      && focused.isConnected && !focused.disabled) focused.focus();
+      && focused.isConnected && !focused.disabled) focused.focus({ preventScroll: true });
   }
 }
 
 function control(action) {
   return run(async () => {
-    const next = await api('/api/listen', { action });
+    const next = await api('/api/listen', { action, session: action === 'start' ? state.session : undefined });
     if (action === 'stop') {
       micGeneration = null;
       if (mic.active) {
@@ -560,7 +607,8 @@ function listen(mode) {
       throw new Error(t('Choose the device that carries the call. Your microphone is added on its own.'));
     }
     await saveFormIfChanged();
-    state = await api('/api/listen', { action: 'start', source: 'microphone' });
+    const { language, vocabulary } = formContext();
+    state = await api('/api/listen', { action: 'start', source: 'microphone', session: state.session, language, vocabulary });
     micGeneration = state.generation;
     try {
       mic.meetingInput = chosenInput();
@@ -585,7 +633,7 @@ async function downloadSummary(link) {
     file.click();
     setTimeout(() => URL.revokeObjectURL(file.href), 1000);
   } catch {
-    write('notice', t('The summary could not be downloaded. Try again.'));
+    tell(t('The summary could not be downloaded. Try again.'), { failed: true, place: 'session-message' });
   }
 }
 
@@ -594,36 +642,86 @@ function openLocalPanel() {
   location.assign(location.protocol === 'file:' ? 'http://127.0.0.1:8767/' : '/');
 }
 
-function formContext() {
-  const web = selectedSources() === 'web';
+// The context saved in the session or, without one, what the form proposes.
+function savedForm() {
   return {
-    action: 'context', sources: selectedSources(), agent: selectedAgent(), model: wantedModel,
-    workspace: web ? '' : workspace.value.trim(), session: web ? '' : session.value.trim(),
+    sources: 'folder', model: '', workspace: '', session: '', vocabulary: '', language: i18n.language, reply: 'same', allow: [],
+    // The first installed agent: a missing one could not be saved.
+    agent: agentOptions.find((option) => option.value in (state.agents || {}))?.value || 'claude',
+    ...state.context
+  };
+}
+
+// In "Web only" the folder is only kept for later: the server does not give it to the agent.
+function formContext() {
+  return {
+    sources: selectedSources(), agent: selectedAgent(), model: wantedModel,
+    workspace: (workspace.value || restingFolder).trim(), session: selectedSources() === 'web' ? '' : session.value.trim(),
     vocabulary: $('vocabulary').value.trim(),
-    language: languageOptions.find((option) => option.checked)?.value || 'es',
+    language: languageOptions.find((option) => option.checked)?.value || i18n.language,
     reply: replyOptions.find((option) => option.checked)?.value || 'same',
     allow: allowed()
   };
+}
+
+function isSaved(form) {
+  const saved = savedForm();
+  return Object.keys(form).every((key) => String(form[key]) === String(saved[key]));
+}
+
+// What was written in the form of each session and not saved: it comes back with the session, also after reloading
+// the page to change its language.
+const drafts = {
+  kept: new Map(),
+  get: (id) => drafts.kept.get(id),
+  has: (id) => drafts.kept.has(id),
+  set(id, form) {
+    if (form) drafts.kept.set(id, form);
+    else drafts.kept.delete(id);
+    try {
+      sessionStorage.setItem('meetintune-drafts', JSON.stringify([...drafts.kept]));
+    } catch {
+      // Without storage, they last until the page is reloaded.
+    }
+  }
+};
+try {
+  drafts.kept = new Map(JSON.parse(sessionStorage.getItem('meetintune-drafts') || '[]'));
+} catch {
+  // Same as above.
+}
+
+function edited(message = '', options) {
+  const form = formContext();
+  drafts.set(state.session, isSaved(form) ? null : { ...form, sources: wantedSources, session: session.value });
+  tell(message, options);
+  render();
+}
+
+async function saveForm() {
+  const id = state.session;
+  state = await api('/api/sessions', { action: 'context', id, ...formContext() });
+  drafts.set(id, null);
+  lastForm = '';  // The server may have written it in another way, such as the full path of the folder.
 }
 
 // Whoever picks the context and presses Listen without saving expects answers: the form saves itself.
 async function saveFormIfChanged() {
   const form = formContext();
   if (!(form.workspace || form.sources === 'web') || !(form.agent in (state.agents || {}))) return;
-  const saved = state.context;
-  const same = saved && ['sources', 'agent', 'model', 'workspace', 'session', 'vocabulary', 'language', 'reply']
-    .every((key) => (saved[key] || '') === form[key]) && (saved.allow || []).join() === form.allow.join();
-  if (same) return;
-  state = await api('/api/sessions', form);
+  if (state.context && isSaved(form)) return;
+  await saveForm();
   tell(t('Context saved.'));
 }
 
 function changeSession(body, message) {
   rowMode = null;
+  const place = 'session-message';
   return run(async () => {
     state = await api('/api/sessions', body);
-    tell(message);
-  });
+    if (body.action === 'delete') drafts.set(body.id, null);
+    tell(message, { place });
+  }, (error) => tell(error.message, { failed: true, place }));
 }
 
 $('choose-folder').addEventListener('click', () => {
@@ -636,14 +734,20 @@ $('choose-folder').addEventListener('click', () => {
     if (selected.workspace) {
       if (workspace.value !== selected.workspace) session.value = '';
       workspace.value = selected.workspace;
-      tell(t('Save the session to use this folder.'));
+      edited(t('Save the session to use this folder.'), { place: 'folder-message' });
     }
-  });
+  }, (error) => tell(error.message, { failed: true, place: 'folder-message' }));
 });
 $('context-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  changeSession(formContext(), t('Context saved.'));
+  run(async () => {
+    await saveForm();
+    tell(t('Context saved.'));
+  });
 });
+for (const field of [workspace, session, $('vocabulary')]) field.addEventListener('input', () => edited());
+// The options have their own listeners, which run before this one.
+$('context-form').addEventListener('change', () => edited());
 sessionList.addEventListener('click', (event) => {
   const id = event.target.closest('.session-item')?.dataset.id;
   const tool = event.target.closest('[data-tool]')?.dataset.tool;
@@ -660,18 +764,52 @@ sessionList.addEventListener('click', (event) => {
 sessionList.addEventListener('submit', (event) => {
   event.preventDefault();
   const id = event.target.closest('.session-item').dataset.id;
-  changeSession({ action: 'rename', id, name: event.target.querySelector('input').value }, t('Name saved.'));
+  // A name that is not valid leaves the editor open, with the reason under it.
+  run(async () => {
+    state = await api('/api/sessions', { action: 'rename', id, name: event.target.querySelector('input').value });
+    rowMode = null;
+    tell(t('Name saved.'), { place: 'session-message' });
+  }, (error) => { rowMode = { id, mode: 'rename', error: error.message }; });
+});
+// Safari does not focus a button on a click: without this, pressing one of the editor would close it before the click.
+sessionList.addEventListener('mousedown', (event) => {
+  if (event.target.closest('.session-edit') && event.target.tagName !== 'INPUT') event.preventDefault();
 });
 sessionList.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && rowMode) editRow(rowMode.id, null);
 });
+// Leaving the editor closes it. The name typed is kept, as everything else on the form; Escape discards it.
 sessionList.addEventListener('focusout', (event) => {
   const editor = event.target.closest('.session-edit');
-  if (editor && rowMode && !busy && !editor.contains(event.relatedTarget)) {
+  // Going to another window also takes the focus away, but the field is still the active one.
+  if (!editor || !rowMode || busy || editor.contains(event.relatedTarget) || document.activeElement === event.target) return;
+  const leaving = rowMode;
+  if (leaving.mode === 'rename') keepName(leaving.id, editor.querySelector('input').value.trim());
+  const close = () => {
+    if (rowMode !== leaving) return;
     rowMode = null;
     render();
-  }
+  };
+  // With the mouse it closes after the click: the rows below move up and the click would miss its button.
+  if (pressing) document.addEventListener('pointerup', () => setTimeout(close), { once: true });
+  else close();
 });
+let pressing = false;
+document.addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressing = false; }, true);
+
+// Apart from `run`, which would turn off the field or the button the person is going to.
+async function keepName(id, name) {
+  const row = (state.sessions || []).find((item) => item.id === id);
+  if (!row || !name || name === row.name) return;
+  row.name = name;
+  revision++;
+  try {
+    await api('/api/sessions', { action: 'rename', id, name });
+  } catch (error) {
+    tell(error.message, { failed: true, place: 'session-message' });
+  }
+}
 $('new-session').addEventListener('click', async () => {
   await changeSession({ action: 'create' }, t('Give it a name and choose its context folder.'));
   if (state.session) editRow(state.session, 'rename');
@@ -694,7 +832,7 @@ function detectAgents(announce) {
       const found = missing.filter((agent) => agent in next.agents).map((agent) => agentNames[agent]);
       if (!found.length) return;
       state = next;
-      tell(t('{name} can now be selected.', { name: format().list.format(found) }));
+      tell(t('{name} can now be selected.', { name: format().list.format(found) }), { place: 'agent-message' });
       render();
     }).catch(() => {});
     return;
@@ -702,9 +840,9 @@ function detectAgents(announce) {
   run(async () => {
     state = await api('/api/agents', { action: 'detect' });
     const found = missing.filter((agent) => agent in state.agents).map((agent) => agentNames[agent]);
-    if (found.length) tell(t('{name} can now be selected.', { name: format().list.format(found) }));
-    else if (announce) tell(t('It is not there yet. Finish the installation in Terminal and check again.'));
-  });
+    tell(found.length ? t('{name} can now be selected.', { name: format().list.format(found) })
+      : t('It is not there yet. Finish the installation in Terminal and check again.'), { place: 'agent-message' });
+  }, (error) => tell(error.message, { failed: true, place: 'agent-message' }));
 }
 for (const setup of document.querySelectorAll('.setup')) {
   setup.addEventListener('click', async (event) => {
@@ -785,6 +923,13 @@ function chosenInput() {
   return fromDevice() && meetingInput.value !== ASK_INPUTS ? meetingInput.value : '';
 }
 
+// Before the browser allows the microphone the list has no names, only the option that asks for them.
+function unnamedInputs() {
+  return !meetingInput.options.length || Boolean(meetingInput.querySelector(`[value="${ASK_INPUTS}"]`));
+}
+
+let inputsDenied = false;
+
 // The names of the inputs appear once the browser allows the microphone; before that, one option asks for it.
 async function listInputs(ask = false) {
   renderMeetingInput();  // The browser may take a while to list the devices: the hint does not wait for it.
@@ -793,8 +938,10 @@ async function listInputs(ask = false) {
   if (ask) {
     try {
       (await media.getUserMedia({ audio: true })).getTracks().forEach((track) => track.stop());
-    } catch {
+      inputsDenied = false;
+    } catch (error) {
       // Without the permission the list stays as it was, and the option keeps asking.
+      inputsDenied = error.name === 'NotAllowedError';
     }
   }
   const inputs = (await media.enumerateDevices().catch(() => []))
@@ -812,12 +959,14 @@ async function listInputs(ask = false) {
     if (saved) options.push(new Option(t('The input chosen before'), saved));
     options.push(new Option(t('Show the audio inputs of this computer…'), ASK_INPUTS));
   }
+  // With the option already chosen, choosing it would not count as a change and nothing would ask again.
+  if (!saved && !named) options.unshift(Object.assign(new Option(t('No device chosen'), ''), { hidden: true, disabled: true }));
   meetingInput.replaceChildren(...options);
   const virtual = inputs.find((device) => VIRTUAL.test(device.label));
   // Without a virtual device nothing is chosen: the first input is usually the microphone, which does not carry the call.
   if (saved) meetingInput.value = saved;
   else if (virtual) meetingInput.value = virtual.deviceId;
-  else if (named) meetingInput.selectedIndex = -1;
+  else meetingInput.selectedIndex = named ? -1 : 0;
   if (fromDevice() && chosenInput()) saveInput(chosenInput());
   renderMeetingInput();
 }
@@ -825,11 +974,12 @@ async function listInputs(ask = false) {
 function renderMeetingInput() {
   const device = fromDevice();
   const chosen = Boolean(chosenInput());
-  const warning = !device && !sharesTabAudio();
+  const denied = device && inputsDenied && unnamedInputs();
+  const warning = denied || (!device && !sharesTabAudio());
   meetingInput.hidden = !device;
   $('meeting-input-setup').hidden = !device && !warning;
   $('meeting-input-hint').toggleAttribute('data-warning', warning);
-  write('meeting-input-hint', device
+  write('meeting-input-hint', denied ? t('Allow the microphone in your browser and try again.') : device
     ? chosen ? t('Listen to meeting reads this device and your microphone.')
       : t('Choose the device that carries the call. Your microphone is added on its own.')
     : warning ? t('This browser does not share the audio of a tab. Choose Audio device, or use Chrome, Edge or another Chromium-based browser.')
@@ -840,7 +990,7 @@ for (const option of meetingSources) {
   option.addEventListener('change', () => {
     if (!fromDevice()) saveInput('');
     // Asking for the microphone here shows the names of the devices, so the right one can be recognized.
-    else if (meetingInput.value === ASK_INPUTS || !meetingInput.options.length) listInputs(true);
+    else if (!chosenInput() && unnamedInputs()) listInputs(true);
     else saveInput(chosenInput());
     renderMeetingInput();
   });
