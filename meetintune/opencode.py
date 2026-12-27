@@ -62,7 +62,7 @@ def environment(home, inherited=None):
     return {**kept, 'XDG_CONFIG_HOME': home, **WITHOUT_PROJECT_SETTINGS}
 
 
-def read_only(settings, sources='folder', extensions=False):
+def read_only(settings, sources='folder', extensions=False, secrets=False):
     denied = [action for action in DENIED if action != 'websearch' or sources == 'folder'] + [*(LOCAL if sources == 'web' else ())]
     rules = [{'action': action, 'resource': '*', 'effect': 'deny'} for action in denied]
     policies = [{'action': 'tool.use', 'resource': f'{action}:*', 'effect': 'deny'} for action in denied]
@@ -71,10 +71,12 @@ def read_only(settings, sources='folder', extensions=False):
         settings = {'websearch': SEARCH, **settings}
     own = {key: settings[key] if isinstance(settings.get(key), list) else [] for key in ('permissions', 'policies')}
     if extensions:
+        if secrets and sources != 'web':  # OpenCode asks before reading an `.env`, and in a query nobody can answer.
+            rules.append({'action': 'read', 'resource': '*', 'effect': 'allow'})
         rules += [{'action': action, 'resource': '*', 'effect': 'deny'} for action in OWN_TOOLS]
     else:
         allowed = LOCAL if sources != 'web' else ()
-        rules = [NOTHING_ELSE, *({'action': action, 'resource': '*', 'effect': 'allow'} for action in allowed), *CREDENTIALS,
+        rules = [NOTHING_ELSE, *({'action': action, 'resource': '*', 'effect': 'allow'} for action in allowed), *(() if secrets else CREDENTIALS),
                  # What the person denies is still denied; what they allow does not add tools to a query.
                  *(rule for rule in own['permissions'] if isinstance(rule, dict) and
                    (rule.get('effect') == 'deny' or rule.get('action') in allowed)), *rules]
@@ -110,7 +112,7 @@ def bring(entry, target):
             pass  # One unreadable entry does not take the rest away.
 
 
-def prepare(home, source=None, extensions=False, sources='folder'):
+def prepare(home, source=None, extensions=False, sources='folder', secrets=False):
     """Leaves in `home` the settings of the user (providers, model) with the read-only rules.
 
     Their MCP servers, plugins and other programs come along only with `extensions`.
@@ -143,7 +145,7 @@ def prepare(home, source=None, extensions=False, sources='folder'):
     found = [{**settings, 'permissions': denied} for settings in found]
     # One file for each: OpenCode puts them together its own way.
     for name, settings in zip(SETTINGS, found or [{}]):
-        (folder / name).write_text(json.dumps(read_only(settings, sources, extensions)), encoding='utf-8')
+        (folder / name).write_text(json.dumps(read_only(settings, sources, extensions, secrets)), encoding='utf-8')
 
 
 class OpenCode:
@@ -181,7 +183,7 @@ class OpenCode:
             raise NeedsPermission(t('OpenCode did not run the query: {found} and OpenCode would follow it. To allow it, turn on '
                                     '"Links that leave the folder" in Session permissions, or choose another agent.', found=found))
         with tempfile.TemporaryDirectory(prefix='meetintune-opencode-') as home:
-            prepare(home, extensions='extensions' in context.allow, sources=context.sources)
+            prepare(home, extensions='extensions' in context.allow, sources=context.sources, secrets='secrets' in context.allow)
             # --standalone: the background service of OpenCode would not see these settings.
             command = [self.executable, 'run', '--standalone', '--format', 'json', '--archived', '--agent', AGENT]
             model = context.model or self.model
