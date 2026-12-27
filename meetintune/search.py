@@ -49,7 +49,7 @@ def files(folder, secrets, deadline):
                 if seen > MAX_FILES or time.monotonic() > deadline:
                     return
                 name = f'{place}/{entry.name}' if place else entry.name
-                if entry.is_symlink() or (not secrets and is_secret(name)):
+                if entry.is_symlink() or getattr(entry, 'is_junction', bool)() or (not secrets and is_secret(name)):
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     if not entry.name.startswith('.') and entry.name.lower() not in SKIPPED:
@@ -89,7 +89,8 @@ def related(folder, question, secrets=False):
         lines.append(name)
         shown = [(number, line.strip()) for number, line in enumerate(read(os.path.join(folder, name)).splitlines(), 1)
                  if any(stem in line.lower() for stem in found[name])]
-        lines += [f'  {number}: {line[:160] if secrets else redact(line[:160])}' for number, line in shown[:SHOWN_LINES]]
+        # Hidden before cutting: half a credential no longer looks like one.
+        lines += [f'  {number}: {line[:160] if secrets else redact(line[:1000])[:160]}' for number, line in shown[:SHOWN_LINES]]
     text = ''
     for line in [*lines, *best[SHOWN_FILES:], *others]:
         if len(text) + len(line) >= MAX_TEXT:

@@ -2,6 +2,7 @@ import json
 import subprocess
 
 from .answer import INSTRUCTIONS, SCHEMA, TIMEOUT, AgentError, count, reply_from, request_for, spent
+from .context import needs_extensions
 from .i18n import t
 from .search import related
 from .system import run_agent
@@ -37,6 +38,8 @@ class Antigravity:
         return command + ['--prompt-interactive']
 
     def ask(self, context, question):
+        # In a folder it trusts, Antigravity runs the hooks, plugins and MCP servers of the repository.
+        needs_extensions(context, 'antigravity', self.name)
         found = related(context.workspace, question, 'secrets' in context.allow)
         notice = NO_TERMINAL.format(folder=context.workspace)
         prompt = f'{INSTRUCTIONS}\n{notice}\n\n{found}\n\n{request_for(context, question)}'

@@ -12,15 +12,22 @@ Versions follow [SemVer](https://semver.org/). While it is 0.x, a minor version 
 - **Meeting audio** keeps the chosen device while it is unplugged, does not choose the microphone on its own as the audio of the call, and asks for a device before listening instead of opening the tab picker.
 - Listening does not start if you stopped sharing the call while the browser asked for the microphone.
 - **Codex no longer searches the web with "Folder only".** Its search is on by default and the panel did not turn it off. The apps and plugins of the ChatGPT account and the browser are off in every query too.
-- Copilot's own web search and page reader are taken away in its queries; only opening addresses was denied before.
+- **Copilot no longer has access to your earlier conversations.** It carries a tool that searches all of them, from any project, and a query did not take it away. Now a query only has the tools for reading the folder.
+- With "Folder only", an answer that cites a web page is not shown: nobody opened that page, so it came from the memory of the agent.
+- The panel now finds every file with which a repository brings programs, in all the folders up to its root: plugins and language servers for Copilot, and hooks, plugins and MCP servers for Antigravity, which was not checked. They ask for the same "Hooks and MCP servers" permission.
+- With OpenCode and a subfolder as context, the links of the whole repository are checked, because OpenCode reads all of it.
+- The commands Codex runs no longer receive the variables of the terminal where the panel was opened.
+- **OpenCode can search the web** too, through Exa or the company your OpenCode settings name.
 - **Codex can search the web** with "Folder and web" (an index of pages, without opening live addresses) and "Web only" (live results, without access to files).
 - Antigravity answers again from the folder: its current version cannot search without the terminal, so the panel searches for it and hands over the related files, without secret files or links.
 - When an agent fails, the card says the reason the agent gave, such as a usage limit, and not only to check its login.
 - An answer from Copilot or OpenCode is no longer lost because the agent left out a field of the format or wrote text around it.
 - The card says when the agent or the folder is gone. A question repeated while there is no agent is listed once.
 - "¿Usamos Redis?", "¿Hay tests?" and other two-word questions with a subject are detected in Spanish.
-- The summary of a session shows the HTML of an answer as text, so opening it fetches nothing.
-- Hugging Face, Google and Discord credentials are hidden too, and names such as `foreign_key` or `cache_key` no longer hide the column next to them.
+- The summary of a session shows the HTML of an answer as text, so opening it fetches nothing, also after a block of code left open.
+- An error under the session form no longer looks like a success.
+- The reason of a failed query is shown without credentials or terminal codes, for every agent.
+- Hugging Face, Google and Discord credentials are hidden too, as well as passwords in bold, in a table or after `--password`, and names such as `foreign_key` or `cache_key` no longer hide the column next to them.
 - `http://localhost:8767` leads to the panel, and an invalid request or port gets a clear message.
 
 ## 0.5.0 — 2026-12-21

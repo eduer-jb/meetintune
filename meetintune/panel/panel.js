@@ -241,7 +241,9 @@ function renderSessions(locked, listening) {
   for (const option of sourceOptions) option.checked = option.value === shown;
   for (const option of sourceOptions) option.disabled = locked || (option.value !== 'folder' && !searches);
   const onlyWeb = selectedSources() === 'web';
-  write('sources-hint', searches || !connected ? sourceHint(selectedSources())
+  const another = searches && selectedAgent() === 'opencode' && selectedSources() !== 'folder'
+    ? ` ${t('OpenCode searches through another company: Exa, unless your OpenCode settings name another.')}` : '';
+  write('sources-hint', searches || !connected ? sourceHint(selectedSources()) + another
     : `${sourceHint('folder')} ${t('{agent} cannot search the web from the panel yet.', { agent: agentNames[selectedAgent()] })}`);
   if (onlyWeb) workspace.disabled = true;
   workspace.placeholder = onlyWeb ? t('Not used with "Web only"') : t('Folder path');
@@ -435,7 +437,13 @@ async function refresh() {
   }
 }
 
-async function run(action, report = (error) => write('context-message', error.message)) {
+// The message under the form says whether it went well or not: with the same look, an error reads as a success.
+function tell(message, failed = false) {
+  write('context-message', message);
+  $('context-message').toggleAttribute('data-warning', failed);
+}
+
+async function run(action, report = (error) => tell(error.message, true)) {
   if (busy) return;
   // During the action the controls are disabled and the browser takes focus away from them: afterwards it goes back.
   const focused = document.activeElement;
@@ -546,14 +554,14 @@ async function saveFormIfChanged() {
     .every((key) => (saved[key] || '') === form[key]) && (saved.allow || []).join() === form.allow.join();
   if (same) return;
   state = await api('/api/sessions', form);
-  write('context-message', t('Context saved.'));
+  tell(t('Context saved.'));
 }
 
 function changeSession(body, message) {
   rowMode = null;
   return run(async () => {
     state = await api('/api/sessions', body);
-    write('context-message', message);
+    tell(message);
   });
 }
 
@@ -567,7 +575,7 @@ $('choose-folder').addEventListener('click', () => {
     if (selected.workspace) {
       if (workspace.value !== selected.workspace) session.value = '';
       workspace.value = selected.workspace;
-      write('context-message', t('Save the session to use this folder.'));
+      tell(t('Save the session to use this folder.'));
     }
   });
 });
@@ -625,7 +633,7 @@ function detectAgents(announce) {
       const found = missing.filter((agent) => agent in next.agents).map((agent) => agentNames[agent]);
       if (!found.length) return;
       state = next;
-      write('context-message', t('{name} can now be selected.', { name: format().list.format(found) }));
+      tell(t('{name} can now be selected.', { name: format().list.format(found) }));
       render();
     }).catch(() => {});
     return;
@@ -633,8 +641,8 @@ function detectAgents(announce) {
   run(async () => {
     state = await api('/api/agents', { action: 'detect' });
     const found = missing.filter((agent) => agent in state.agents).map((agent) => agentNames[agent]);
-    if (found.length) write('context-message', t('{name} can now be selected.', { name: format().list.format(found) }));
-    else if (announce) write('context-message', t('It is not there yet. Finish the installation in Terminal and check again.'));
+    if (found.length) tell(t('{name} can now be selected.', { name: format().list.format(found) }));
+    else if (announce) tell(t('It is not there yet. Finish the installation in Terminal and check again.'));
   });
 }
 for (const setup of document.querySelectorAll('.setup')) {

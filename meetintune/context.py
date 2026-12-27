@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .answer import NeedsPermission
 from .i18n import t
 from .system import SUPPORT, choose_folder  # noqa: F401 (the server imports it from here)
 
@@ -30,39 +31,57 @@ MAX_ENTRIES = 300_000
 LINK_CHECKS = {}
 
 
-# Files with which a repository tells an agent to run programs: hooks and MCP servers.
+# Files with which a repository tells an agent to run programs: hooks, plugins, and MCP and language servers.
 HOOK_SETTINGS = ('.github/copilot/settings.json', '.github/copilot/settings.local.json',
                  '.claude/settings.json', '.claude/settings.local.json')
-MCP_SETTINGS = ('.mcp.json', '.github/mcp.json')
+HOOK_KEYS = ('hooks', 'mcpServers', 'enabledPlugins', 'extraKnownMarketplaces')
+# Each agent reads its own files; the ones in HOOK_SETTINGS only count for Copilot, and with one of HOOK_KEYS.
+BROUGHT = {
+    'copilot': ('.github/hooks/*.json', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
+    'antigravity': tuple(f'{folder}/{name}' for folder in ('.agents', '.agent', '_agents', '_agent')
+                         for name in ('hooks.json', 'mcp_config.json', 'plugins.json', 'plugins/*')),
+}
 
 
-def brought_extensions(workspace):
-    """First file of the folder, or of the repository it belongs to, that brings hooks or MCP servers; None if none.
+def repository(workspace):
+    """Root of the repository the folder belongs to; the folder itself if it is in none."""
+    folder = Path(workspace)
+    return next((parent for parent in (folder, *folder.parents) if (parent / '.git').exists()), folder)
+
+
+def brought_extensions(workspace, agent='copilot'):
+    """First file that brings programs for `agent`, from the folder up to the root of its repository; None if none.
 
     An agent that loads them runs programs chosen by whoever wrote the repository, before any read-only rule applies.
     """
-    folder = Path(workspace)
-    # The repository root counts too: the agent looks for its settings there when the folder is inside one.
-    root = next((parent for parent in (folder, *folder.parents) if (parent / '.git').exists()), folder)
-    for base in dict.fromkeys((folder, root)):
-        try:
-            if any((base / '.github/hooks').glob('*.json')):
-                return '.github/hooks'
-        except OSError:
-            pass
-        for name in MCP_SETTINGS:
-            if (base / name).is_file():
-                return name
-        for name in HOOK_SETTINGS:
+    folder, root = Path(workspace), repository(workspace)
+    # The agent looks for its settings in every folder between the two, not only at both ends.
+    for base in (place for place in (folder, *folder.parents) if place == root or root in place.parents):
+        for pattern in BROUGHT[agent]:
+            try:
+                if any(base.glob(pattern)):
+                    return pattern.replace('/*.json', '').replace('/*', '')
+            except OSError:
+                return pattern  # Unreadable here does not mean the agent cannot read it.
+        for name in HOOK_SETTINGS if agent == 'copilot' else ():
             try:
                 settings = json.loads((base / name).read_text(encoding='utf-8'))
             except FileNotFoundError:
                 continue
             except (OSError, ValueError):
-                return name  # Unreadable here does not mean the agent cannot read it.
-            if isinstance(settings, dict) and (settings.get('hooks') or settings.get('mcpServers')):
+                return name
+            if isinstance(settings, dict) and any(settings.get(key) for key in HOOK_KEYS):
                 return name
     return None
+
+
+def needs_extensions(context, agent, name):
+    """Asks for the session permission when the folder brings programs that `agent` could run."""
+    found = None if 'extensions' in context.allow or context.sources == 'web' else brought_extensions(context.workspace, agent)
+    if found:
+        raise NeedsPermission(t('{agent} did not run the query: the folder brings hooks or MCP servers in "{found}" and '
+                                '{agent} could run them. To allow it, turn on "Hooks and MCP servers" in Session '
+                                'permissions, or choose another agent.', agent=name, found=found))
 
 
 def escaping_link(workspace, ttl=None):

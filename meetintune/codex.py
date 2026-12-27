@@ -16,8 +16,9 @@ SEARCH_FIRST = ('Before setting show=false run at least one search in the folder
 # With the folder it reads an index of pages: opening a live address built with content from the folder would take
 # that content out. Without a folder there is nothing to take out, and live results are more recent.
 WEB_SEARCH = {'folder': 'disabled', 'both': 'cached', 'web': 'live'}
-# They reach accounts and pages of the person outside the sandbox too.
-OUTSIDE_TOOLS = ('apps', 'plugins', 'browser_use', 'browser_use_external', 'in_app_browser')
+# They reach accounts, pages and programs of the person outside the sandbox, or do more than read.
+OUTSIDE_TOOLS = ('apps', 'plugins', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use',
+                 'remote_plugin', 'image_generation', 'hooks')
 # Without a folder there is nothing to read on this computer.
 LOCAL_TOOLS = ('shell_tool', 'unified_exec', 'view_image')
 # Codex refuses to start with the name of a tool its version does not have.
@@ -89,6 +90,8 @@ class Codex:
             command.extend(['--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
                             '-c', 'default_permissions="meetintune"', '-c', f'permissions.meetintune={permissions(context)}',
                             '-c', 'approval_policy="never"',
+                            # Its commands do not see the keys the terminal of the panel may have in its variables.
+                            '-c', 'shell_environment_policy.inherit="core"',
                             '-c', f'model_reasoning_effort="{self.effort}"',
                             '-c', f'web_search="{WEB_SEARCH.get(context.sources, "disabled")}"',
                             '--output-schema', str(schema), '-o', str(answer)])

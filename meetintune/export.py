@@ -44,12 +44,14 @@ def markdown(session, now=None):
     parts = [f'# {without_images(one_line(session.name))}', ' · '.join(facts)]
     if not questions:
         parts.append(t('This session has no questions yet.'))
+    # A block of code an answer leaves open would end where the next excerpt starts, and show that excerpt as Markdown.
+    blocks = any(re.search('```|~~~', question.suggestion['answer']) for question in questions if question.suggestion)
     for number, question in enumerate(questions, 1):
-        parts.extend(entry(number, question))
+        parts.extend(entry(number, question, blocks))
     return '\n\n'.join(parts) + '\n'
 
 
-def entry(number, question):
+def entry(number, question, blocks=False):
     agent = AGENTS.get(question.agent, question.agent)
     asked = moment(question.captured_at) if question.captured_at else t('No time recorded')
     parts = [f'## {number}. {without_images(one_line(question.text))}', f'{asked} · {agent}']
@@ -67,6 +69,7 @@ def entry(number, question):
         parts.append(t('Source: {source}', source=code(answer['source'])))
     excerpt = (answer.get('excerpt') or '').strip('\n')
     if excerpt.strip():
+        excerpt = without_tags(excerpt).replace('![', '!\\[') if blocks else excerpt
         # The fence is longer than any run of backticks in the excerpt, so the excerpt does not cut it.
         fence = '`' * max(3, 1 + longest_backticks(excerpt))
         parts.append(f'{fence}\n{excerpt}\n{fence}')
@@ -81,11 +84,15 @@ def moment(seconds):
 CODE_SPAN = re.compile(r'(?<![`\\])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)')
 
 
+# Viewers do not agree on where code starts: within it, a tag that could load something is left as text too.
+LOADING = re.compile(r'\\*<(?=[A-Za-z][\w:-]*[\s/]|(?:style|script)\b)', re.IGNORECASE)
+
+
 def without_images(text):
     """Leaves `![…](…)` and HTML tags as text: a viewer would fetch what they point to, and tell its address, on opening."""
     parts, end = [], 0
     for span in CODE_SPAN.finditer(text):
-        parts += [without_tags(text[end:span.start()]), span.group(0)]
+        parts += [without_tags(text[end:span.start()]), LOADING.sub(r'\\<', span.group(0))]
         end = span.end()
     return ''.join([*parts, without_tags(text[end:])]).replace('![', '!\\[')
 

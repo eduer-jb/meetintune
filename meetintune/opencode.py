@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .context import escaping_link
-from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, count, parse_object, reason_from, reply_from, request_for, spent
+from .context import escaping_link, repository
+from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .system import run_agent
 
@@ -15,7 +15,11 @@ from .system import run_agent
 # settings files. Each query uses a temporary copy of the global settings with these rules
 # added; the settings of the user do not change.
 DENIED = ('edit', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'generate_image', 'external_directory',
-          'execute', 'question')
+          'execute', 'question', 'automation', 'browser')
+# Without a folder there is nothing to read on this computer.
+LOCAL = ('read', 'glob', 'grep', 'list')
+# OpenCode searches through another company, and without one it stops to ask which: this one needs no account.
+SEARCH = {'provider': 'exa'}
 CONFIG = Path.home() / '.config/opencode'
 # The context folder may bring its own `opencode.json` and plugins in `.opencode/`, which OpenCode
 # would run on start, before applying any rule. A query loads nothing from the folder.
@@ -36,9 +40,13 @@ def environment(home, inherited=None):
     return {**kept, 'XDG_CONFIG_HOME': home, **WITHOUT_PROJECT_SETTINGS}
 
 
-def read_only(settings):
-    rules = [{'action': action, 'resource': '*', 'effect': 'deny'} for action in DENIED]
-    policies = [{'action': 'tool.use', 'resource': f'{action}:*', 'effect': 'deny'} for action in DENIED]
+def read_only(settings, sources='folder'):
+    denied = [action for action in DENIED if action != 'websearch' or sources == 'folder'] + [*(LOCAL if sources == 'web' else ())]
+    rules = [{'action': action, 'resource': '*', 'effect': 'deny'} for action in denied]
+    policies = [{'action': 'tool.use', 'resource': f'{action}:*', 'effect': 'deny'} for action in denied]
+    if sources != 'folder':
+        rules.append({'action': 'websearch', 'resource': '*', 'effect': 'allow'})
+        settings = {'websearch': SEARCH, **settings}
     return {**settings, 'permissions': [*settings.get('permissions', []), *rules],
             'policies': [*settings.get('policies', []), *policies]}
 
@@ -52,7 +60,7 @@ def without_comments(text):
     return JSONC.sub(lambda found: found.group(0) if found.group(0).startswith('"') else '', text)
 
 
-def prepare(home, source=CONFIG, extensions=False):
+def prepare(home, source=CONFIG, extensions=False, sources='folder'):
     """Leaves in `home` the settings of the user (providers, model) with the read-only rules.
 
     Their MCP servers and plugins come along only with `extensions`.
@@ -71,11 +79,12 @@ def prepare(home, source=CONFIG, extensions=False):
     settings = settings if isinstance(settings, dict) else {}
     if not extensions:
         settings = {key: value for key, value in settings.items() if key not in EXTENSION_KEYS}
-    (folder / 'opencode.json').write_text(json.dumps(read_only(settings)))
+    (folder / 'opencode.json').write_text(json.dumps(read_only(settings, sources)))
 
 
 class OpenCode:
     name = 'OpenCode'
+    web = True
     # The copy of a conversation only exists in `opencode run`: opening it in the terminal would change it.
     links = False
 
@@ -92,19 +101,20 @@ class OpenCode:
 
     def ask(self, context, question):
         # OpenCode compares the written path and not its target: a link inside the folder lets it read outside.
-        link = None if 'links' in context.allow else escaping_link(context.workspace)
+        # It reads the whole repository the folder belongs to, so the links of all of it count.
+        link = None if 'links' in context.allow or context.sources == 'web' else escaping_link(repository(context.workspace))
         if link is not None:
             found = (t('the link "{link}" points outside the folder', link=link) if link
                      else t('the folder is too large to check its links'))
             raise NeedsPermission(t('OpenCode did not run the query: {found} and OpenCode would follow it. To allow it, turn on '
                                     '"Links that leave the folder" in Session permissions, or choose another agent.', found=found))
         with tempfile.TemporaryDirectory(prefix='meetintune-opencode-') as home:
-            prepare(home, extensions='extensions' in context.allow)
+            prepare(home, extensions='extensions' in context.allow, sources=context.sources)
             # --standalone: the background service of OpenCode would not see these settings.
             command = [self.executable, 'run', '--standalone', '--format', 'json', '--archived']
             if self.model:
                 command.extend(['--model', self.model])
-            command.append(f'{INSTRUCTIONS}\n{AS_JSON}\n\n{request_for(context, question)}')
+            command.append(f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}')
             run = run_agent(command, stdin=subprocess.DEVNULL,
                             cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
         text, tokens = read_events(run.stdout)

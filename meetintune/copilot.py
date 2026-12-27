@@ -4,18 +4,21 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .answer import AS_JSON, INSTRUCTIONS, TIMEOUT, AgentError, NeedsPermission, parse_object, reason_from, reply_from, request_for, spent
-from .context import brought_extensions
+from .answer import AS_JSON, TIMEOUT, AgentError, instructions_for, parse_object, reason_from, reply_from, request_for, spent
+from .context import needs_extensions
 from .i18n import t
 from .system import run_agent
 
 
 # Copilot edits files and runs commands if it is allowed to. The deny rules hold only for the query
 # and beat any saved permission. Without a terminal, what would ask for approval (like reading outside the folder) is denied.
-# The rules for addresses do not mention searches, which have none: the search tool is taken away.
 READ_ONLY = ['--deny-tool', 'shell', '--deny-tool', 'write', '--deny-tool', 'memory', '--deny-url', '*',
-             '--excluded-tools', 'web_fetch', 'web_search',
              '--disable-builtin-mcps', '--disallow-temp-dir', '--no-ask-user']
+# A query only has what it needs to read the folder. Among the other tools there is one that searches every earlier
+# conversation of the person, of any project, without asking.
+READING = ['--available-tools', 'view', 'glob', 'grep']
+# With the permission for hooks and MCP servers the tools of those servers are needed too: only the others are taken away.
+NOT_READING = ['--excluded-tools', 'session_store_sql', 'sql', 'web_fetch', 'web_search', 'task', 'run_dynamic_workflow']
 
 # It would approve every tool and trust the folder without asking, whatever the rules of the query say.
 ALLOW_ALL = 'COPILOT_ALLOW_ALL'
@@ -40,16 +43,12 @@ class Copilot:
     def ask(self, context, question):
         # In a folder Copilot trusts, it loads the hooks and MCP servers of the repository: programs that run as the
         # person, which no deny rule of the query stops.
-        found = None if 'extensions' in context.allow or context.sources == 'web' else brought_extensions(context.workspace)
-        if found:
-            raise NeedsPermission(t('Copilot did not run the query: the folder brings hooks or MCP servers in "{found}" and '
-                                    'Copilot could run them. To allow it, turn on "Hooks and MCP servers" in Session '
-                                    'permissions, or choose another agent.', found=found))
+        needs_extensions(context, 'copilot', self.name)
         environment = {name: value for name, value in os.environ.items() if name.upper() != ALLOW_ALL}
         with tempfile.TemporaryDirectory(prefix='meetintune-copilot-') as directory:
             usage = Path(directory) / 'usage.json'
-            command = [self.executable, '--prompt', f'{INSTRUCTIONS}\n{AS_JSON}\n\n{request_for(context, question)}',
-                       *READ_ONLY, '--output-format', 'json', '--stream', 'off', '--no-auto-update',
+            command = [self.executable, '--prompt', f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}',
+                       *READ_ONLY, *(NOT_READING if 'extensions' in context.allow else READING), '--output-format', 'json', '--stream', 'off', '--no-auto-update',
                        '--usage-output-file', str(usage)]
             if self.model:
                 command.extend(['--model', self.model])
