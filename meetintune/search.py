@@ -20,13 +20,18 @@ SHOWN_FILES = 25
 SHOWN_LINES = 3
 # Enough to choose what to open; each query pays for this text.
 MAX_TEXT = 12_000
+MARKS = re.compile(r'[\u0300-\u036f]')
 SECRETS = tuple(pattern.replace('**/', '*/').lower() for pattern in SECRET_FILES)
+
+
+def plain(text):
+    """In lower case and without accents, so that a question finds a word however each one is written."""
+    return text.lower() if text.isascii() else MARKS.sub('', unicodedata.normalize('NFD', text.casefold()))
 
 
 def stems(question):
     """The start of each word that names something: "retries" also finds `retry` and "webhooks" finds `Webhook`."""
-    letters = unicodedata.normalize('NFD', question.casefold())
-    words = re.findall(r'[a-z0-9]+', ''.join(letter for letter in letters if not unicodedata.combining(letter)))
+    words = re.findall(r'[a-z0-9]+', plain(question))
     return list(dict.fromkeys(word[:max(4, round(len(word) * .6))] for word in words if len(word) > 2 and word not in EMPTY_WORDS))
 
 
@@ -73,7 +78,7 @@ def related(folder, question, secrets=False):
     deadline, wanted = time.monotonic() + SECONDS, stems(question)
     found, spread, others = {}, Counter(), []
     for name in files(folder, secrets, deadline):
-        path, text = name.lower(), read(os.path.join(folder, name)).lower()
+        path, text = plain(name), plain(read(os.path.join(folder, name)))
         hits = {stem: 3 * (stem in path) + (stem in text) for stem in wanted if stem in path or stem in text}
         if hits:
             found[name] = hits
@@ -88,7 +93,7 @@ def related(folder, question, secrets=False):
     for name in best[:SHOWN_FILES]:
         lines.append(name)
         shown = [(number, line.strip()) for number, line in enumerate(read(os.path.join(folder, name)).splitlines(), 1)
-                 if any(stem in line.lower() for stem in found[name])]
+                 if any(stem in plain(line) for stem in found[name])]
         # Hidden before cutting: half a credential no longer looks like one.
         lines += [f'  {number}: {line[:160] if secrets else redact(line[:1000])[:160]}' for number, line in shown[:SHOWN_LINES]]
     text = ''

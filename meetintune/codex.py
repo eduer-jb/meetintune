@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, reply_from, request_for, spent
+from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, explained, instructions_for, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
@@ -97,7 +97,7 @@ class Codex:
         with tempfile.TemporaryDirectory(prefix='meetintune-codex-') as directory:
             schema = Path(directory) / 'schema.json'
             answer = Path(directory) / 'answer.json'
-            schema.write_text(json.dumps(SCHEMA))
+            schema.write_text(json.dumps(SCHEMA), encoding='utf-8')
             command = [self.executable, 'exec']
             if context.session:
                 # fork queries a copy of the session; --ephemeral keeps that copy from being saved.
@@ -130,13 +130,14 @@ class Codex:
                 tools = tuple(tool for tool in tools if tool != unknown.group(1))
             tokens = read_tokens(run.stdout)
             try:
-                if run.returncode:
-                    raise ValueError(reason_from(run) or t('Invalid result'))
-                return reply_from(json.loads(answer.read_text()), question, tokens)
+                if run.returncode or not answer.is_file():
+                    raise ValueError(reason_from(run))
+                # Codex writes in UTF-8 whatever the language of the system.
+                return reply_from(json.loads(answer.read_text(encoding='utf-8')), question, tokens)
             except (OSError, KeyError, TypeError, AttributeError, ValueError) as error:
                 raise AgentError(t('Codex did not answer correctly (code {code}, {error}). '
                                    'Check its login, the model and the selected context.',
-                                   code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+                                   code=run.returncode, error=explained(error)), tokens) from error
 
 
 def read_tokens(events):

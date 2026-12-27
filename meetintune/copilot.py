@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .answer import AS_JSON, TIMEOUT, AgentError, instructions_for, parse_object, reason_from, reply_from, request_for, spent
+from .answer import AS_JSON, TIMEOUT, AgentError, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .context import needs_extensions
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
@@ -85,13 +85,14 @@ class Copilot:
                             cwd=context.workspace, timeout=TIMEOUT, env=environment)
             tokens = read_tokens(usage)
         try:
-            if run.returncode:
-                raise ValueError(reason_from(run) or t('Invalid result'))
-            return reply_from(parse_object(final_message(run.stdout)), question, tokens)
+            answer = final_message(run.stdout)
+            if run.returncode or not answer:
+                raise ValueError(reason_from(run))
+            return reply_from(parse_object(answer), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('Copilot did not answer correctly (code {code}, {error}). '
                                'Check its login with `copilot login`, the model and the selected context.',
-                               code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+                               code=run.returncode, error=explained(error)), tokens) from error
 
 
 def final_message(events):
@@ -110,7 +111,7 @@ def final_message(events):
 
 def read_tokens(path):
     try:
-        details = json.loads(path.read_text())['tokenDetails']
+        details = json.loads(path.read_text(encoding='utf-8'))['tokenDetails']
         amount = lambda key: (details.get(key) or {}).get('tokenCount')
         # Writing to cache is billed as fresh input; only the cache read goes apart.
         return spent((amount('input') or 0) + (amount('cache_write') or 0), amount('cache_read'), amount('output'))

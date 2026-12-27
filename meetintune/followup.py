@@ -1,5 +1,6 @@
 """Opens the agent in a terminal with a question from the panel, to continue the conversation by hand."""
 import shlex
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -46,6 +47,7 @@ def launch(command, workspace, message, opener=system.open_terminal, name=system
     On macOS and Linux it goes in a separate file the script reads into a variable. On Windows there is no script:
     the agent starts directly in a new console and the message is one more argument.
     """
+    folder = None
     try:
         if name == 'windows':
             opener([*map(str, command), message], workspace)
@@ -59,4 +61,6 @@ def launch(command, workspace, message, opener=system.open_terminal, name=system
         opener(script)
         return script
     except (OSError, subprocess.SubprocessError) as error:
+        if folder:  # Nobody will run the script that deletes them.
+            shutil.rmtree(folder, ignore_errors=True)
         raise RuntimeError(t('A terminal could not be opened to continue the question.')) from error

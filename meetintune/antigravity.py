@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .answer import SCHEMA, TIMEOUT, AgentError, count, instructions_for, reason_from, reply_from, request_for, spent
+from .answer import SCHEMA, TIMEOUT, AgentError, cleaned, count, explained, instructions_for, reason_from, reply_from, request_for, spent
 from .context import needs_extensions
 from .i18n import t
 from .search import related
@@ -99,11 +99,11 @@ class Antigravity:
         try:
             if run.returncode and not run.stdout.strip():
                 # A model it does not know ends the query with the reason only among its errors.
-                raise ValueError(reason_from(run) or t('Invalid result'))
+                raise ValueError(reason_from(run))
             response = result_of(run.stdout)
             tokens = read_tokens(response)
             if run.returncode or response.get('status') != 'SUCCESS':
-                raise ValueError(response.get('error') or t('Invalid result'))
+                raise ValueError(cleaned(response.get('error') or '')[:200])
             return reply_from(response['structured_output'], question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             status = response.get('status') if isinstance(response, dict) else None
@@ -111,12 +111,12 @@ class Antigravity:
             if 'quota' in detail.lower() or 'RESOURCE_EXHAUSTED' in run.stderr:
                 raise AgentError(t('Antigravity reached the usage limit of your account: {detail} '
                                    'Choose another agent until it resets.',
-                                   detail=detail[:200] or t('quota exhausted')), tokens) from error
+                                   detail=cleaned(detail)[:200] or t('quota exhausted')), tokens) from error
             # No answer and a correct status: the agent asked for a permission the query does not grant.
             reason = t('it asked for a permission the query does not grant') if status == 'SUCCESS' else status or t('invalid output')
             raise AgentError(t('Antigravity did not answer correctly ({reason}, code {code}, {error}). '
                                'Check its login with `agy login`, the model and the selected context.',
-                               reason=reason, code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+                               reason=reason, code=run.returncode, error=explained(error)), tokens) from error
 
 
 def result_of(output):
