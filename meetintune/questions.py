@@ -26,9 +26,20 @@ INTERROGATIVE = re.compile(
     r'(?:es|ser[ií]a)\s+(?:importante|bueno|clave|necesario))\s+(?:saber|entender|conocer|confirmar)\b.*'
     r'\b(?:qué|cuál(?:es)?|cómo|cuándo|dónde|quién(?:es)?|cuánt[oa]s?)\b'
     r'|^(?:y\s+)?(?:como|cual(?:es)?|cuantos?|cuando|donde|quien(?:es)?)\s+'
-    r'(?:se|es|son|fue|funciona|afecta|queda|cambia|podr[ií]a|puede|tiene|hay|est[aá](?:n)?)\b',
+    r'(?:se|es|son|fue|funciona|afecta|queda|cambia|podr[ií]a|puede|tiene|hay|est[aá](?:n)?)\b'
+    # Whisper sometimes leaves out both the marks and the accents: "que job reintenta los webhooks", "quien aprobó el
+    # cambio", "donde validamos la llave". Without them only what a statement hardly starts with counts: `que` right
+    # before the name of a thing, and no "es" or "fue" further on ("quien aprobó el cambio fue Ana").
+    r'|^(?:y\s+)?(?:que\s+(?:jobs?|apis?|endpoints?|servicios?|versi[oó]n(?:es)?|tablas?|archivos?|m[oó]dulos?|clases?|'
+    r'm[eé]todos?|funci[oó]n(?:es)?|colas?|librer[ií]as?|flags?|variables?|par[aá]metros?|campos?|eventos?|procesos?|'
+    r'permisos?|roles|rol|errores|error|l[ií]mites?|formatos?|reglas?|base\s+de\s+datos)'
+    r'|quien(?:es)?\s+[a-záéíóúñ]+(?:ó|aron|ieron)|donde\s+[a-záéíóúñ]+[aei]mos)\s+'
+    r'(?!.*\b(?:es|son|fue|fueron|era|eran|ser[aá]|est[aá]|debe)\b)',
     re.IGNORECASE,
 )
+# "Qué bueno que ya quedó listo" is an exclamation, and Whisper writes it without its marks.
+EXCLAMATION = re.compile(r'^(?:y\s+)?qu[eé]\s+(?:bueno|buena|bien|mal|malo|mala|pena|l[aá]stima|rico|lindo|linda|ch[eé]vere|gusto|'
+                         r'alegr[ií]a|verg[uü]enza|maravilla|susto|raro|dif[ií]cil|f[aá]cil|interesante)\b', re.IGNORECASE)
 INCOMPLETE = re.compile(r'\b(?:cuando|si|que|porque|de|en|para|con|el|la|los|las|un|una|del|al)\s*[.?,…]*$', re.IGNORECASE)
 GENERAL_OPENING = re.compile(r'^(?:y\s+)?qu[eé]\s+(?:pasa|ocurre|sucede)(?:\s+entonces)?\s*[.?,…]*$', re.IGNORECASE)
 CONTINUATION = re.compile(r'^(?:cuando|si|al|con|en)\b(?!\s+(?:qu[eé]|cu[aá]l(?:es)?|qui[eé]n(?:es)?)\b)', re.IGNORECASE)
@@ -87,7 +98,8 @@ class Rules:
         short = '?' in fragment and SHORT.match(body) and not lacks_a_subject(body)
         if len(body.split()) < MIN_WORDS and not short and not self.incomplete.search(body) and not self.general_opening.match(body):
             return None
-        if marked or '?' in fragment or (self.interrogative.match(body) and not self.declarative.match(body)):
+        if marked or '?' in fragment or (self.interrogative.match(body) and not self.declarative.match(body)
+                                         and not EXCLAMATION.match(body)):
             return body
         return None
 

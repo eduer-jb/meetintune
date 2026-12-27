@@ -32,6 +32,7 @@ The first stable version.
 - When an agent fails, the card says the reason the agent gave, such as a usage limit, and not only to check its login.
 - An answer from Copilot or OpenCode is no longer lost because the agent left out a field of the format or wrote text around it.
 - The card says when the agent or the folder is gone. A question repeated while there is no agent is listed once.
+- Spanish questions that Whisper writes without marks or accents are detected ("Que job reintenta los webhooks", "Quien aprobó el cambio"), and "Qué bueno que ya quedó listo" is no longer taken as a question.
 - "¿Usamos Redis?", "¿Hay tests?" and other two-word questions with a subject are detected in Spanish.
 - The summary of a session shows the HTML of an answer as text, so opening it fetches nothing, also after a block of code left open.
 - An error under the session form no longer looks like a success.
