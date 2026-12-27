@@ -16,7 +16,7 @@ from .i18n import t
 from .meeting import Meeting
 from .opencode import OpenCode
 from .sessions import ProfileLock, Session, SessionStore
-from .system import access_key, find_program, open_url, stop_agents
+from .system import SUPPORT, access_key, find_program, open_url, stop_agents
 from .server import Entry, serve
 from .transcriber import Transcriber
 
@@ -110,7 +110,8 @@ def main():
             sessions, active = store.read()
             initial_message = store.notice
         if options.workspace:
-            context = Context.from_values(options.workspace, options.session, agent=options.agent)
+            context = Context.from_values(options.workspace, options.session, agent=options.agent,
+                                          language=i18n.system_language())
             # Same folder, conversation and agent: the saved vocabulary, language or permissions do not make it another one.
             same = lambda saved: saved and (saved.workspace, saved.session, saved.agent) == (context.workspace, context.session, context.agent)
             session = next((item for item in sessions if same(item.context)), None)
@@ -144,7 +145,7 @@ def main():
         parser.exit(1, t('The access key could not be saved in the MeetInTune data folder. {error}', error=error) + '\n')
     transcript = options.transcript.expanduser().resolve() if options.transcript else None
     meeting = Meeting(detect(), sessions, active, store.save if store else None, transcript, options.auto_capture,
-                      detect)
+                      detect, SUPPORT / 'transcripts.json' if store else None)
     meeting.message = initial_message
     close_on_signals()
     try:

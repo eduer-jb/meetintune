@@ -1,16 +1,35 @@
+// Longest phrase sent in one piece and, when nobody pauses, how far back to look for the place to cut it.
+const LONGEST = 11;
+const LOOK_BACK = 6;
+// Shortest silence that counts as a gap between words or sentences, not as a consonant.
+const GAP = .12;
+
 class MeetInTuneCapture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.preRoll = [];
     this.buffer = null;
-    this.used = 0;
-    this.quiet = 0;
-    this.voiced = 0;
     this.noiseFloor = .0008;
     this.meter = 0;
+    this.clock = 0;  // Samples since listening started: they tell how long the silence between two phrases was.
+    this.stopped = false;
+    this.reset();
+    // On stop, the phrase still being recorded is handed over instead of waiting for its pause.
+    this.port.onmessage = () => {
+      if (this.buffer) this.send(this.used, this.voiced, this.lastVoice);
+      this.buffer = null;
+      this.stopped = true;
+      this.port.postMessage({ stopped: true });
+    };
+  }
+
+  reset() {
+    this.used = this.quiet = this.voiced = this.firstVoice = this.lastVoice = 0;
+    this.gaps = [];
   }
 
   process(inputs) {
+    if (this.stopped) return false;
     const input = inputs[0]?.[0];
     if (!input) return true;
 
@@ -21,6 +40,7 @@ class MeetInTuneCapture extends AudioWorkletProcessor {
     this.noiseFloor += (Math.max(.0004, level) - this.noiseFloor) * (level < this.noiseFloor ? .1 : .0004);
     const threshold = Math.max(.0025, this.noiseFloor * 3);
     const speaking = level > threshold * (this.buffer ? .75 : 1);
+    this.clock += input.length;
     this.meter += input.length;
     if (this.meter >= sampleRate / 20) {
       this.port.postMessage({ level, speaking });
@@ -33,25 +53,64 @@ class MeetInTuneCapture extends AudioWorkletProcessor {
       return true;
     }
     if (!this.buffer) {
-      this.buffer = new Float32Array(sampleRate * 11);
+      this.buffer = new Float32Array(sampleRate * LONGEST);
       for (const chunk of this.preRoll) this.append(chunk);
       this.preRoll.length = 0;
     }
 
+    if (speaking) {
+      this.markGap();
+      this.firstVoice = this.firstVoice || this.clock;
+      this.lastVoice = this.clock;
+      this.voiced += input.length;
+      this.quiet = 0;
+    } else {
+      this.quiet += input.length;
+    }
     this.append(input);
-    this.quiet = speaking ? 0 : this.quiet + input.length;
-    if (speaking) this.voiced += input.length;
     // A short sentence is usually the start of a question: wait longer before cutting it.
     const pause = sampleRate * (this.voiced < sampleRate * 2 ? 1.7 : .92);
-    if (this.quiet > pause || this.used >= this.buffer.length) {
-      if (this.voiced >= sampleRate * .2) {
-        const samples = this.buffer.slice(0, this.used);
-        this.port.postMessage({ samples }, [samples.buffer]);
-      }
+    if (this.quiet > pause) {
+      this.send(this.used, this.voiced, this.lastVoice);
       this.buffer = null;
-      this.used = this.quiet = this.voiced = 0;
+      this.reset();
+    } else if (this.used >= this.buffer.length) {
+      this.cut();
     }
     return true;
+  }
+
+  markGap() {
+    if (this.quiet < sampleRate * GAP) return;
+    this.gaps.push({ at: this.used - Math.round(this.quiet / 2), length: this.quiet, voiced: this.voiced,
+      lastVoice: this.lastVoice, nextVoice: this.clock });
+  }
+
+  // Nobody paused long enough: the phrase is cut at the longest gap of its last seconds, which is usually the end of a
+  // sentence, and the rest starts the next one. Without a gap, it is cut where it is.
+  cut() {
+    this.markGap();
+    const recent = this.gaps.filter(({ at }) => at > this.used - sampleRate * LOOK_BACK);
+    const gap = recent.reduce((best, item) => (!best || item.length >= best.length ? item : best), null);
+    if (!gap) {
+      this.send(this.used, this.voiced, this.lastVoice);
+      this.buffer = null;
+      this.reset();
+      return;
+    }
+    this.send(gap.at, gap.voiced, gap.lastVoice);
+    this.buffer.copyWithin(0, gap.at, this.used);
+    this.used -= gap.at;
+    this.voiced -= gap.voiced;
+    this.firstVoice = this.voiced ? gap.nextVoice : 0;
+    this.gaps = this.gaps.filter(({ at }) => at > gap.at)
+      .map((item) => ({ ...item, at: item.at - gap.at, voiced: item.voiced - gap.voiced }));
+  }
+
+  send(length, voiced, lastVoice) {
+    if (voiced < sampleRate * .2) return;
+    const samples = this.buffer.slice(0, length);
+    this.port.postMessage({ samples, start: this.firstVoice / sampleRate, end: lastVoice / sampleRate }, [samples.buffer]);
   }
 
   append(samples) {

@@ -286,14 +286,20 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                                             values.get('model'), values.get('id'))
             raise ValueError(t('Invalid request.'))
 
+        def moment(self, name):
+            """Second of the recording where the voice of the phrase starts or ends; the panel sends it in milliseconds."""
+            value = self.headers.get(f'X-MeetInTune-{name}')
+            return None if value is None else number(value) / 1000
+
         def transcribe_audio(self, count):
             if not 0 < count <= MAX_WAV_BYTES or self.headers.get_content_type() != 'audio/wav':
                 raise ValueError(t('Invalid audio chunk.'))
             generation = number(self.headers.get('X-MeetInTune-Generation', '0'))
-            meeting.check_microphone(generation)
-            audio = self.rfile.read(count)
-            text = whisper.transcribe(audio, meeting.vocabulary, meeting.language)
-            result = meeting.accept_mic_text(generation, text)
+            start, end = (self.moment(name) for name in ('Start', 'End'))
+            with meeting.transcribing(generation, end) as heard:
+                audio = self.rfile.read(count)
+                text = whisper.transcribe(audio, heard.vocabulary, heard.language)
+                result = meeting.accept_mic_text(generation, text, start, end)
             if log_phrases:
                 outcome = result['text'] or (t('waiting for the rest') if result['continuation'] else t('no question'))
                 print(t('Phrase of {seconds} s: {text} -> {outcome}', seconds=f'{(len(audio) - 44) / 32000:.1f}',
