@@ -13,13 +13,13 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from meetintune import i18n, system
-from meetintune.answer import Reply
+from meetintune.answer import NeedsPermission, Reply
 from meetintune.context import Context
 from meetintune.export import markdown
 from meetintune.meeting import Meeting
 from meetintune.parakeet import FILES, Parakeet
-from meetintune.server import serve
-from meetintune.sessions import Session, SessionStore
+from meetintune.server import Entry, serve
+from meetintune.sessions import Question, Session, SessionStore
 from meetintune.transcription import Capture
 from meetintune.whisper import Whisper
 
@@ -174,6 +174,113 @@ class ServerTest(unittest.TestCase):
         with patch('meetintune.server.choose_folder', side_effect=OSError):
             self.assertIn('type the folder path', self.api(meeting, '/api/folder', {'x': 1})[1])
 
+    # The context, the agent and the session of each question
+
+    def test_opens_the_context_again_once_its_folder_is_back(self):
+        away = self.root / 'away'
+        session = Session.from_stored(json.loads(json.dumps(Session.new('Disk', self.context()).stored())))
+        self.folder.rename(away)
+        session = Session.from_stored(session.stored())
+        meeting = self.meeting(Agent(), session)
+        self.assertIn(str(self.folder), meeting.snapshot()['message'])
+        with self.assertRaisesRegex(ValueError, 'could not be opened'):
+            meeting.command('start')
+        self.hear(meeting, 'What does the job do?')
+        self.assertEqual(self.statuses(meeting), ['detected'])
+        away.rename(self.folder)
+        meeting.ask(1)
+        self.wait_for(lambda: self.statuses(meeting) == ['answered'])
+        self.assertEqual((meeting.snapshot()['context']['workspace'], meeting.snapshot()['message']), (str(self.folder), ''))
+
+    def test_checking_again_finds_an_agent_that_changed_folder(self):
+        class Installed(Agent):
+            def __init__(self, executable):
+                super().__init__()
+                self.executable = str(executable)
+
+        old, new = self.root / 'old', self.root / 'new'
+        old.write_text('')
+        first = Installed(old)
+        found = {'claude': Installed(new)}
+        meeting = self.meeting(first, detect=lambda: dict(found))
+        meeting.detect_agents()
+        self.assertIs(meeting.agents['claude'], first)
+        old.rename(new)
+        meeting.detect_agents()
+        self.assertIs(meeting.agents['claude'], found['claude'])
+        new.unlink()
+        found.clear()
+        self.assertEqual(meeting.detect_agents()['agents'], {})
+
+    def test_the_permission_notice_stays_in_the_session_that_asked(self):
+        go = threading.Event()
+
+        def reply(_question):
+            go.wait(5)
+            raise NeedsPermission('Turn on a permission.')
+
+        meeting = self.meeting(Agent(reply))
+        first = meeting.session
+        self.hear(meeting, 'What does the job do?')
+        self.wait_for(lambda: meeting.reviewing)
+        meeting.create_session('Another')
+        go.set()
+        self.wait_for(lambda: not meeting.reviewing)
+        self.assertEqual(meeting.snapshot()['message'], '')
+        self.assertTrue(first.questions[1].needs_permission)
+
+    def test_go_deeper_names_who_gave_the_answer_and_in_which_folder(self):
+        other = self.root / 'other'
+        other.mkdir()
+        meeting = self.meeting(Agent())
+        origin = self.context(agent='codex').public()
+        meeting.questions[1] = Question(1, 'What?', 1.0, 'answered', ANSWER, 'codex', origin=origin)
+        said = []
+        with patch('meetintune.server.launch', side_effect=lambda _command, _folder, message: said.append(message)):
+            self.assertEqual(self.api(meeting, '/api/questions', {'action': 'open', 'id': 1})[0], 200)
+            meeting.save_context(str(other), 'claude', allow=['broad'])
+            self.api(meeting, '/api/questions', {'action': 'open', 'id': 1})
+        self.assertIn('Answer given by Codex:', said[0])
+        self.assertIn(f'Answer given by Codex in {self.folder}:', said[1])
+
+    def test_only_one_tab_starts_listening(self):
+        meeting = self.meeting(Agent())
+        meeting.command('start', 'microphone')
+        with self.assertRaisesRegex(ValueError, 'already on'):
+            meeting.command('start', 'microphone')
+        meeting.command('pause')
+        with self.assertRaisesRegex(ValueError, 'already on'):
+            meeting.command('start', 'microphone')
+        meeting.command('stop')
+        self.assertEqual(meeting.command('start', 'microphone')['generation'], 2)
+
+    def test_the_panel_answers_while_meeting_transcriber_opens(self):
+        opening, opened, orders = threading.Event(), threading.Event(), []
+
+        def watch(action=None):
+            orders.append(action)
+            if action == 'start':
+                opening.set()
+                opened.wait(5)
+            return {'watching': action == 'start', 'permissionsHealthy': True}
+
+        with patch.object(Capture, 'watch', side_effect=watch):
+            meeting = self.meeting(Agent(), auto_capture=True)
+            starting = threading.Thread(target=meeting.command, args=('start',))
+            starting.start()
+            self.assertTrue(opening.wait(5))
+            began = time.monotonic()
+            self.assertEqual(meeting.snapshot()['state'], 'running')
+            self.assertEqual(meeting.command('stop')['state'], 'idle')
+            self.assertLess(time.monotonic() - began, 2)
+            opened.set()
+            starting.join(5)
+            # Stopped before it finished opening: what it started is stopped too.
+            self.assertEqual((orders, meeting.snapshot()['state']), ([None, 'start', 'stop'], 'idle'))
+        with patch.object(Capture, 'watch', return_value={'watching': True, 'permissionsHealthy': False}):
+            self.assertEqual(meeting.command('start')['state'], 'idle')
+            self.assertIn('audio permissions', meeting.snapshot()['message'])
+
     # The files of the data folder
 
     def test_opens_what_can_be_read_of_a_damaged_file_and_keeps_a_copy(self):
@@ -254,6 +361,13 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual(file.stat().st_mode & 0o077, 0, file.name)
                     file.unlink()
                 folder.rmdir()
+
+    def test_a_closed_terminal_does_not_spend_the_link_for_nothing(self):
+        for failure in (BrokenPipeError, ValueError('I/O operation on closed file.')):
+            def announce():
+                raise failure
+            entry = Entry('key', announce)
+            self.assertEqual(entry.redeem(entry.code), {'key': 'key'})
 
     # Promises of SECURITY.md
 

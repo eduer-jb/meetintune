@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import i18n
 from .context import choose_folder
+from .export import AGENTS
 from .followup import launch, opening_message
 from .i18n import N_, t
 from .whisper import MAX_WAV_BYTES
@@ -70,6 +71,13 @@ SPENT = N_('That link was already used or comes from an earlier start. Copy the 
            'shows in the terminal.')
 
 
+def author(question, context):
+    """Who gave the answer: the session may have another agent or another folder since then."""
+    name = AGENTS.get(question.agent, question.agent)
+    folder = (question.origin or {}).get('workspace')
+    return t('{agent} in {folder}', agent=name, folder=folder) if folder and folder != context.public()['workspace'] else name
+
+
 class Entry:
     """Single-use code the start link exchanges for the access key.
 
@@ -87,8 +95,11 @@ class Entry:
             if not isinstance(code, str) or not hmac.compare_digest(code.encode(), self.code.encode()):
                 raise ValueError(t(SPENT))
             self.code = secrets.token_urlsafe(32)
-        if self.announce:
-            self.announce()  # Another browser needs a new link: the previous one no longer works.
+        try:
+            if self.announce:
+                self.announce()  # Another browser needs a new link: the previous one no longer works.
+        except (OSError, ValueError):
+            pass  # The terminal was closed: the code is already spent, so the browser still gets the key.
         return {'key': self.key}
 
 
@@ -210,7 +221,8 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                         raise ValueError(t('Invalid request.'))
                     if action == 'open':
                         agent, context, question = meeting.follow_up(values['id'])
-                        launch(agent.interactive(context), context.workspace, opening_message(question, agent.name))
+                        launch(agent.interactive(context), context.workspace,
+                               opening_message(question, author(question, context)))
                         self.json_reply({'opened': agent.name})
                     elif action == 'ask':
                         self.json_reply(meeting.ask(values['id']))
