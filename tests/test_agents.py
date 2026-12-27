@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from fnmatch import fnmatchcase
 from pathlib import Path
 from unittest.mock import patch
 
@@ -96,7 +97,7 @@ class AgentsTest(unittest.TestCase):
                 self.assertIn({'action': action, 'resource': '*', 'effect': 'deny'}, settings['policies'])
             self.assertIs(settings['automations'], False)
         self.assertEqual(files[0]['model'], 'acme/one')
-        self.assertEqual(sorted(path.name for path in folder.iterdir()), ['agents', 'opencode.json', 'opencode.jsonc'])
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ['opencode.json', 'opencode.jsonc'])
         folder, files = self.prepared(source, extensions=True)
         self.assertEqual({key: files[0][key] for key in programs}, programs)
         self.assertNotIn('plugin.use', json.dumps(files))
@@ -109,8 +110,8 @@ class AgentsTest(unittest.TestCase):
         source = self.settings(self.root / 'opencode', json={'model': 'acme/one', 'websearch': {'provider': 'tavily'}, 'permissions': None},
                                jsonc={'providers': {'acme': {}}})
         (source / 'AGENTS.md').write_text('hi')
-        (source / 'agents').mkdir()
-        (source / 'agents/one.md').write_text('one')
+        (source / 'themes').mkdir()
+        (source / 'themes/one.json').write_text('one')
         home = self.root / 'home'
         home.mkdir()
         with patch.dict('os.environ', {'XDG_CONFIG_HOME': str(self.root)}):
@@ -121,12 +122,37 @@ class AgentsTest(unittest.TestCase):
         with patch.object(Path, 'symlink_to', side_effect=OSError):
             folder, files = self.prepared(source, sources='both')
         self.assertEqual((files[0]['model'], files[1]['providers']), ('acme/one', {'acme': {}}))
-        self.assertEqual(((folder / 'AGENTS.md').read_text(), (folder / 'agents/one.md').read_text()), ('hi', 'one'))
+        self.assertEqual(((folder / 'AGENTS.md').read_text(), (folder / 'themes/one.json').read_text()), ('hi', 'one'))
         # The second file wins in OpenCode: it does not bring the default search over the one the person chose.
         self.assertEqual([settings['websearch'] for settings in files], [{'provider': 'tavily'}] * 2)
         # A file that cannot be read does not take the other one away.
         (source / 'opencode.json').write_text('{')
         self.assertEqual(self.prepared(source)[1][0]['providers'], {'acme': {}})
+
+    def test_opencode_only_gets_the_tools_to_read_and_search(self):
+        """Checked with OpenCode 2.5.1: without this it could create worktrees, and `agent.build` could open everything."""
+        def verdict(settings, action, resource='x'):
+            rules = settings['agents']['meetintune']['permissions']
+            self.assertEqual(rules, settings['permissions'])
+            return [rule['effect'] for rule in rules if fnmatchcase(action, rule['action']) and fnmatchcase(resource, rule['resource'])][-1]
+        tools = ('read', 'glob', 'grep', 'websearch', 'edit', 'shell', 'opencode_worktree_create', 'one_of_a_new_version')
+        everything = [{'action': '*', 'resource': '*', 'effect': 'allow'}, {'action': 'shell', 'resource': '*', 'effect': 'allow'},
+                      {'action': 'read', 'resource': 'private/*', 'effect': 'deny'}]
+        source = self.settings(self.root / 'config', json={'permissions': everything, 'default_agent': 'build',
+                               'agent': {'build': {'permission': 'allow'}}, 'agents': {'meetintune': {'permissions': everything}}},
+                               jsonc={'model': 'acme/one'})
+        (source / 'Agents').mkdir()
+        for sources, allowed in (('folder', tools[:3]), ('both', tools[:4]), ('web', tools[3:4])):
+            folder, files = self.prepared(source, sources=sources)
+            self.assertFalse((folder / 'Agents').exists())
+            for settings in files:
+                self.assertEqual((list(settings['agents']), 'agent' in settings, 'default_agent' in settings), (['meetintune'], False, False))
+                self.assertEqual(tuple(tool for tool in tools if verdict(settings, tool) == 'allow'), allowed)
+                self.assertEqual({verdict(settings, 'read', name) for name in ('.env', 'a/.env.local', 'private/a.md')}, {'deny'})
+        # The tools of the MCP servers the person allowed have any name: there only the ones of OpenCode are denied.
+        for settings in self.prepared(self.settings(self.root / 'other', json={}), extensions=True)[1]:
+            self.assertEqual(verdict(settings, 'opencode_worktree_create'), 'deny')
+            self.assertNotIn('*', [rule['action'] for rule in settings['permissions']])
 
     def test_goes_deeper_with_the_form_of_opencode_that_takes_a_model(self):
         self.assertEqual(OpenCode('opencode').interactive(self.context), ['opencode', '--prompt'])
