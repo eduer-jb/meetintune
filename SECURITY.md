@@ -64,4 +64,4 @@ Install the agents only from their official sources (the ones each guide links t
 - Codex does not read your home folder, the temporary folders, other disks or what is shared between accounts, except the context folder. It can read the rest of the system (`/etc`, installed programs): it needs it to search.
 - With `--auto-capture`, the panel only sends the Meeting Transcriber key if whoever is listening on its port is a program of your user.
 - A hard link (not symbolic) to a file outside is not detected as a link that leaves the folder. A cloned repository cannot bring them: only someone with access to your machine and to the file creates them.
-- Antigravity, Copilot and OpenCode receive the question as a program argument: while the query lasts, another account on the machine can see it in the process list.
+- Copilot and OpenCode receive the question as a program argument: while the query lasts, another account on the machine can see it in the process list.

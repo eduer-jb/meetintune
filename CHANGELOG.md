@@ -10,6 +10,7 @@ The first stable version.
 - **Antigravity no longer searches the web with "Folder only".** Its own search was available in every query and its permission rules do not stop it. Now each query only has the tools for its sources.
 - **"Folder and web" looks in the folder first**, and searches the web only when the folder does not have the answer. Claude Code sometimes searched both at once, or searched to confirm what it had already found.
 - **Antigravity can search the web** too, with "Folder and web" or "Web only"; with the latter it cannot read files.
+- Antigravity receives the question through its input and no longer as an argument, so other accounts on the computer cannot see it in the process list.
 - Antigravity says why it refused a query when it only wrote the reason among its errors, such as a model it does not know.
 - The information icon under the session form is round again.
 - A sessions file that cannot be read is never saved over: a copy is set aside even when its text is damaged, and if no copy can be made the file stays as it was.
@@ -35,7 +36,7 @@ The first stable version.
 - The summary of a session shows the HTML of an answer as text, so opening it fetches nothing, also after a block of code left open.
 - An error under the session form no longer looks like a success.
 - The reason of a failed query is shown without credentials or terminal codes, for every agent.
-- Hugging Face, Google and Discord credentials are hidden too, as well as passwords in bold, in a table or after `--password`, and names such as `foreign_key` or `cache_key` no longer hide the column next to them.
+- Hugging Face, Google and Discord credentials are hidden too, as well as passwords in bold, in a table or after `--password`, and names such as `foreign_key` or `cache_key` no longer hide the column next to them, unless what follows looks like a key.
 - `http://localhost:8767` leads to the panel, and an invalid request or port gets a clear message.
 
 ## 0.5.0 — 2026-12-21

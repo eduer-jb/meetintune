@@ -18,7 +18,7 @@ MAX_FILES = 20_000
 MAX_BYTES = 200_000
 SHOWN_FILES = 25
 SHOWN_LINES = 3
-# Windows takes about 32,000 characters in a whole command, and the prompt goes in it.
+# Enough to choose what to open; each query pays for this text.
 MAX_TEXT = 12_000
 SECRETS = tuple(pattern.replace('**/', '*/').lower() for pattern in SECRET_FILES)
 

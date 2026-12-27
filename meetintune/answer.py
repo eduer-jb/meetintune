@@ -93,9 +93,12 @@ NUMBERS = re.compile(r'[\d\-–:.,]+')
 CITATION = re.compile(r'[\w./\\-]+\.[A-Za-z]{1,5}(?::\d+(?:[-–]\d+)?)?')
 # `process.env.API_KEY` says where the value comes from, not the value.
 REFERENCE = re.compile(r'(?:process\.env|os\.environ|import\.meta\.env)\b.*')
-# Names that end in `key` and hold the name of a column or a field, not a credential.
+# Names that end in `key` and hold the name of a column or a field, not a credential. Some also name real keys, as
+# `primary_key` in the encryption of Rails: only a value that reads as a name is left in sight.
 STRUCTURAL = re.compile(r'(?i)(?:.*[_.-])?(?:foreign|primary|public|unique|composite|partition|sort|hash|range|shard|cache|'
                         r'routing|idempotency|natural|surrogate)_key')
+IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z_.]*')
+OF_A_SECRET = re.compile(r'secret|token|passw|credential|encryption', re.IGNORECASE)
 REDACTED = N_('[hidden]')
 
 
@@ -106,7 +109,8 @@ def redact(text):
     def named(found):
         name, separator, value = found.groups()
         digit = any(letter.isdigit() for letter in value)
-        if NUMBERS.fullmatch(value) or CITATION.fullmatch(value) or REFERENCE.fullmatch(value) or STRUCTURAL.fullmatch(name):
+        column = STRUCTURAL.fullmatch(name) and IDENTIFIER.fullmatch(value) and not OF_A_SECRET.search(name)
+        if NUMBERS.fullmatch(value) or CITATION.fullmatch(value) or REFERENCE.fullmatch(value) or column:
             secret = False
         elif SPOKEN.search(separator):  # "la clave es …": in a sentence or a table only what looks like a value is hidden.
             secret = digit and any(letter.isalpha() for letter in value) and len(value) >= 8

@@ -42,6 +42,10 @@ ANSWER = {'question': '¿Qué cubre la flag?', 'answer': 'Solo las acciones del 
           'source': 'docs/decisiones.md:8', 'excerpt': 'Decisión registrada.'}
 
 
+def from_antigravity(result):
+    return '\n'.join(json.dumps(event) for event in ({'event': 'init'}, {'event': 'result', 'result': result}))
+
+
 class MeetInTuneTest(unittest.TestCase):
     def setUp(self):
         i18n.use('en')
@@ -613,7 +617,7 @@ class MeetInTuneTest(unittest.TestCase):
     def test_asks_antigravity_read_only_and_reads_its_answer_and_tokens(self):
         output = {'show': True, 'question': '¿Y la ruta?', 'answer': 'Corre a las 06:00.', 'source': 'jobs.py:4', 'excerpt': ''}
         usage = {'input_tokens': 900, 'cache_read_tokens': 8000, 'output_tokens': 40, 'thinking_tokens': 60}
-        reply = subprocess.CompletedProcess([], 0, json.dumps({'status': 'SUCCESS', 'structured_output': output, 'usage': usage}), '')
+        reply = subprocess.CompletedProcess([], 0, from_antigravity({'status': 'SUCCESS', 'structured_output': output, 'usage': usage}), '')
         with patch('meetintune.antigravity.run_agent', return_value=reply) as run:
             result = Antigravity('agy').ask(Context.from_values(self.root, agent='antigravity'), '¿Y la ruta?')
         command, options = run.call_args.args[0], run.call_args.kwargs
@@ -621,10 +625,12 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(settings['agentMode'], '')
         self.assertLessEqual({'write_file(*)', 'command(*)', 'mcp(*)', 'read_url(*)'}, set(settings['permissions']['deny']))
         self.assertNotIn('--dangerously-skip-permissions', command)
-        self.assertEqual(options['stdin'], subprocess.DEVNULL)
+        # Other accounts can see the arguments of a program: the question and the files go through its input.
+        self.assertNotIn('ruta', ' '.join(command))
+        self.assertIn('¿Y la ruta?', json.loads(options['given'])['message']['content'])
         self.assertEqual((result.answer['answer'], result.tokens), ('Corre a las 06:00.', spent(900, 8000, 100)))
         # A denied permission leaves the query without an answer even if the status is correct.
-        denied = subprocess.CompletedProcess([], 0, json.dumps({'status': 'SUCCESS', 'response': '', 'usage': usage}), '')
+        denied = subprocess.CompletedProcess([], 0, from_antigravity({'status': 'SUCCESS', 'response': '', 'usage': usage}), '')
         with patch('meetintune.antigravity.run_agent', return_value=denied):
             with self.assertRaises(AgentError) as failure:
                 Antigravity('agy').ask(Context.from_values(self.root), '¿Y la ruta?')
@@ -640,9 +646,11 @@ class MeetInTuneTest(unittest.TestCase):
             denied = json.loads(command[command.index('--settings') + 1])['permissions']['deny']
             added = command[command.index('--add-dir') + 1] if '--add-dir' in command else None
             seen[sources] = (re.findall(r'^  - (\w+)$', agent, re.MULTILINE), 'read_file(*)' in denied, added, name, options['cwd'])
-            seen[sources, 'prompt'] = command[command.index('--print') + 1]
+            seen[sources, 'prompt'] = json.loads(options['given'])['message']['content']
+            self.assertTrue((Path(options['cwd']) / '.git').is_dir())
+            self.assertNotIn('cierre', ' '.join(command))
             answer = {'show': True, 'question': 'q', 'answer': 'a', 'source': 's', 'excerpt': ''}
-            return subprocess.CompletedProcess(command, 0, json.dumps({'status': 'SUCCESS', 'structured_output': answer}), '')
+            return subprocess.CompletedProcess(command, 0, from_antigravity({'status': 'SUCCESS', 'structured_output': answer}), '')
 
         (self.root / 'cierre.md').write_text('El cierre corre a las 06:00.')
         folder = str(self.root.resolve())
@@ -998,7 +1006,7 @@ class MeetInTuneTest(unittest.TestCase):
 
     def test_an_image_in_an_answer_is_exported_as_text(self):
         self.assertEqual(without_images('Mira ![x](https://example.com/?d=1) y [doc](a.md).'),
-                         'Mira !\\[x](https://example.com/?d=1) y [doc](a.md).')
+                         'Mira !&#91;x](https://example.com/?d=1) y [doc](a.md).')
 
     def test_asks_opencode_with_read_only_rules_added_to_a_copy_of_its_configuration(self):
         source = self.root / 'config'
@@ -1329,6 +1337,11 @@ class MeetInTuneTest(unittest.TestCase):
             self.assertEqual(Codex('codex').ask(contexts[0], '¿Qué versión usa?').answer, ANSWER)
             self.assertIn('web_search="disabled"', run.call_args.args[0])
             self.assertIn('features.apps=false', run.call_args.args[0])
+        # Once the query started, the same text may come from what the agent read: nothing is turned back on.
+        started = subprocess.CompletedProcess([], 1, '{"type":"turn.started"}', 'unknown configuration field `features.shell_tool`')
+        with patch('meetintune.codex.run_agent', return_value=started) as run, self.assertRaises(AgentError):
+            Codex('codex').ask(contexts[2], '¿Qué versión usa?')
+        self.assertEqual(run.call_count, 1)
 
     def test_keeps_an_answer_that_omits_its_source(self):
         output = {'show': True, 'question': '', 'answer': 'Corre a las 06:00.', 'source': '', 'excerpt': ''}
@@ -1811,22 +1824,26 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(system.run_agent([str(agent)], timeout=5).stdout, 'a\ufffdb')
 
     def test_an_answer_with_html_is_exported_as_text(self):
-        for text, expected in (('<img src="https://x/?d=1">', '\\<img src="https://x/?d=1">'),
-                               ('\\\\<img src=x>', '\\<img src=x>'),
+        for text, expected in (('<img src="https://x/?d=1">', '&lt;img src="https://x/?d=1">'),
+                               ('\\\\<img src=x>', '&lt;img src=x>'),
                                ('`List<String>` y a < b', '`List<String>` y a < b'),
-                               ('\\`<img src=x>`', '\\`\\<img src=x>`'),
-                               ('`a\n\n<img src=x>`', '`a\n\n\\<img src=x>`')):
+                               ('\\`<img src=x>`', '\\`&lt;img src=x>`'),
+                               ('http://a.co<img src=x>', 'http://a.co&lt;img src=x>'),
+                               ('`a\n\n<img src=x>`', '`a\n\n&lt;img src=x>`')):
             self.assertEqual(without_images(text), expected)
         session = Session.new('![s](https://x)')
         session.questions[1] = Question(1, '¿Q <img src=x>?', 1.0, 'no_answer', translation='![t](https://x)')
         self.assertNotRegex(markdown(session), r'!\[|(?<!\\)<img')
         self.assertEqual(code('a``![x](https://x)'), '``` a``![x](https://x) ```')
+        session.questions[2] = Question(2, 'q', 1.0, 'answered', {**ANSWER, 'answer': '`a\r<p>\r<img src=x>`', 'excerpt': 'b\r```\r<img src=x>'})
+        self.assertIn('`a\n&lt;p>\n&lt;img src=x>`', markdown(session))
+        self.assertNotIn('\r', markdown(session))
 
     def test_hides_tokens_and_leaves_the_names_of_columns(self):
         for text in ("foreign_key: 'customer_id'", 'primary_key = account_uuid', 'user_cache_key: user_profile',
                      'api_key: process.env.API_KEY', '| token | validated |', 'token => validate(token)'):
             self.assertEqual(redact(text), text)
-        for text in ('hf_' + 'a' * 34, 'ya29.' + 'x' * 30, 'STRIPE_LIVE_KEY=abc123def', 'https://discord.com/api/webhooks/1/Ab-c',
+        for text in ('primary_key: EGY8WhulUOXixybod7ZWwMIL68R9o5kC', 'hash_key = "k3yS3cr3tValue99"', 'SECRET_HASH_KEY=valueWithoutDigits', 'hf_' + 'a' * 34, 'ya29.' + 'x' * 30, 'STRIPE_LIVE_KEY=abc123def', 'https://discord.com/api/webhooks/1/Ab-c',
                      '**DB_PASSWORD**: hunter2x', '**DB_PASSWORD:** hunter2x', '| DB_PASSWORD | hunter2x |', "password => 'hunter2x'",
                      'password := "hunter2x"', 'mysql --password hunter2x', 'redis://:hunter2x@cache', 'ASIA' + 'A' * 16):
             self.assertIn('[hidden]', redact(text))
