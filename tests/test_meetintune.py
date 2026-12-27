@@ -914,12 +914,12 @@ class MeetInTuneTest(unittest.TestCase):
         def rules(sources, settings):
             written = read_only(settings, sources)
             # The last rule of an action is the one that counts.
-            return {rule['action']: rule['effect'] for rule in written['permissions']}, written
+            return {rule['action']: rule['effect'] for rule in written['permissions'] if rule['resource'] == '*'}, written
         folder, written = rules('folder', {})
         self.assertEqual((folder['websearch'], folder['webfetch'], 'websearch' in written), ('deny', 'deny', False))
         self.assertIn({'action': 'tool.use', 'resource': 'websearch:*', 'effect': 'deny'}, written['policies'])
         both, written = rules('both', {})
-        self.assertEqual((both['websearch'], both['webfetch'], both.get('read')), ('allow', 'deny', None))
+        self.assertEqual((both['websearch'], both['webfetch'], both['read']), ('allow', 'deny', 'allow'))
         self.assertEqual(written['websearch'], {'provider': 'exa'})
         self.assertNotIn({'action': 'tool.use', 'resource': 'websearch:*', 'effect': 'deny'}, written['policies'])
         web, written = rules('web', {'websearch': {'provider': 'tavily'}})
@@ -973,7 +973,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(settings['model'], 'local/modelo')
         self.assertFalse({'mcp', 'plugin'}.intersection(settings))
         self.assertFalse((without / 'opencode/plugin').exists())
-        self.assertTrue((without / 'opencode/agents').is_symlink())
+        self.assertFalse((without / 'opencode/agents').exists())
         prepare(with_them, source, extensions=True)
         settings = json.loads((with_them / 'opencode/opencode.json').read_text())
         self.assertEqual(settings['mcp'], {'jira': {'command': ['jira-mcp']}})
@@ -1028,12 +1028,12 @@ class MeetInTuneTest(unittest.TestCase):
         kept = json.loads((second / 'opencode/opencode.json').read_text())
         self.assertEqual((kept['model'], kept['url']), ('local/modelo', 'http://127.0.0.1:1234/v1'))
         self.assertEqual(settings['model'], 'local/modelo')
-        # The denial goes after the permission of the user and also as a policy, which the folder cannot override.
-        self.assertEqual(settings['permissions'][0]['effect'], 'allow')
+        # What the user allows adds no tools, and the denial is also a policy, which the folder cannot override.
+        self.assertNotIn({'action': 'shell', 'resource': 'git status', 'effect': 'allow'}, settings['permissions'])
         for action in ('edit', 'shell', 'external_directory', 'webfetch'):
-            self.assertIn({'action': action, 'resource': '*', 'effect': 'deny'}, settings['permissions'][1:])
+            self.assertIn({'action': action, 'resource': '*', 'effect': 'deny'}, settings['permissions'])
             self.assertIn({'action': 'tool.use', 'resource': f'{action}:*', 'effect': 'deny'}, settings['policies'])
-        self.assertTrue((home / 'opencode/agents').is_symlink())
+        self.assertFalse((home / 'opencode/agents').exists())
         self.assertEqual(json.loads((source / 'opencode.json').read_text())['permissions'][0]['effect'], 'allow')
         # The context folder brings no settings or plugins, and nothing inherited replaces the rules.
         self.assertEqual(environment('casa', {'PATH': '/bin', 'OPENCODE_CONFIG': 'otra.json', 'OPENCODE_CONFIG_CONTENT': '{}',
@@ -1050,6 +1050,7 @@ class MeetInTuneTest(unittest.TestCase):
         command, options = call.call_args.args[0], call.call_args.kwargs
         self.assertEqual(command[:3], ['opencode', 'run', '--standalone'])
         self.assertNotIn('--auto', command)
+        self.assertEqual(command[command.index('--agent') + 1], 'meetintune')
         self.assertNotEqual(options['env']['XDG_CONFIG_HOME'], str(Path.home() / '.config'))
         self.assertEqual((result.answer['answer'], result.tokens), ('Corre a las 06:00.', spent(1000, 8000, 80)))
 

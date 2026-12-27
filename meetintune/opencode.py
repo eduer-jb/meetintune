@@ -18,8 +18,18 @@ from .system import run_agent
 # added; the settings of the user do not change.
 DENIED = ('edit', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'generate_image', 'external_directory',
           'execute', 'question', 'automation', 'browser')
-# Without a folder there is nothing to read on this computer.
+# The only tools of a query with a folder; without one there is nothing to read on this computer.
 LOCAL = ('read', 'glob', 'grep', 'list')
+# OpenCode also has tools to create worktrees, move or rename its sessions, make videos… and each version brings more:
+# whatever is not named in a rule is denied. The rules that come later win, so the files with credentials go last.
+NOTHING_ELSE = {'action': '*', 'resource': '*', 'effect': 'deny'}
+CREDENTIALS = [{'action': 'read', 'resource': resource, 'effect': effect}
+               for resource, effect in (('*.env', 'deny'), ('*.env.*', 'deny'), ('*.env.example', 'allow'))]
+# The query runs as an agent of its own: the permissions the person gave to theirs, as `build`, would win over these rules.
+AGENT = 'meetintune'
+THEIR_AGENTS = ('agent', 'agents', 'mode', 'modes')
+# With the MCP servers of the person, whose tools have any name, only its own are denied.
+OWN_TOOLS = ('opencode_*', 'classify', 'generate_video')
 # OpenCode searches through another company, and without one it stops to ask which: this one needs no account.
 SEARCH = {'provider': 'exa'}
 # OpenCode loads both, in this order: the second one wins.
@@ -60,8 +70,20 @@ def read_only(settings, sources='folder', extensions=False):
         rules.append({'action': 'websearch', 'resource': '*', 'effect': 'allow'})
         settings = {'websearch': SEARCH, **settings}
     own = {key: settings[key] if isinstance(settings.get(key), list) else [] for key in ('permissions', 'policies')}
+    if extensions:
+        rules += [{'action': action, 'resource': '*', 'effect': 'deny'} for action in OWN_TOOLS]
+    else:
+        allowed = LOCAL if sources != 'web' else ()
+        rules = [NOTHING_ELSE, *({'action': action, 'resource': '*', 'effect': 'allow'} for action in allowed), *CREDENTIALS,
+                 # What the person denies is still denied; what they allow does not add tools to a query.
+                 *(rule for rule in own['permissions'] if isinstance(rule, dict) and
+                   (rule.get('effect') == 'deny' or rule.get('action') in allowed)), *rules]
+        own['permissions'] = []
     # Its automations run prompts and commands on a timer: a query does not start the ones that are due.
-    return {**settings, 'automations': False, 'permissions': [*own['permissions'], *rules],
+    permissions = [*own['permissions'], *rules]
+    settings = {key: value for key, value in settings.items() if key not in (*THEIR_AGENTS, 'default_agent')}
+    return {**settings, 'automations': False, 'permissions': permissions,
+            'agents': {AGENT: {'mode': 'primary', 'permissions': permissions}},
             'policies': [*own['policies'], *policies, *([] if extensions else WITHOUT_EXTENSIONS)]}
 
 
@@ -101,7 +123,7 @@ def prepare(home, source=None, extensions=False, sources='folder'):
     except OSError:
         entries = []  # Without readable global settings, the query uses the OpenCode defaults.
     # In lower case: on macOS and Windows `Plugins` is also the folder OpenCode looks for.
-    left_out = SETTINGS if extensions else (*SETTINGS, *EXTENSION_ENTRIES)
+    left_out = (*SETTINGS, *THEIR_AGENTS, *(() if extensions else EXTENSION_ENTRIES))
     for entry in entries:
         if entry.name.lower() not in left_out:
             bring(entry, folder / entry.name)
@@ -116,6 +138,9 @@ def prepare(home, source=None, extensions=False, sources='folder'):
     search = [settings['websearch'] for settings in found if 'websearch' in settings]
     if search:  # The one chosen in a file is not replaced by the default one of the other.
         found = [{**settings, 'websearch': search[-1]} for settings in found]
+    # What one file denies, the rules of the panel in the other would allow again: both carry the ones of the two.
+    denied = [rule for settings in found if isinstance(settings.get('permissions'), list) for rule in settings['permissions']]
+    found = [{**settings, 'permissions': denied} for settings in found]
     # One file for each: OpenCode puts them together its own way.
     for name, settings in zip(SETTINGS, found or [{}]):
         (folder / name).write_text(json.dumps(read_only(settings, sources, extensions)), encoding='utf-8')
@@ -158,7 +183,7 @@ class OpenCode:
         with tempfile.TemporaryDirectory(prefix='meetintune-opencode-') as home:
             prepare(home, extensions='extensions' in context.allow, sources=context.sources)
             # --standalone: the background service of OpenCode would not see these settings.
-            command = [self.executable, 'run', '--standalone', '--format', 'json', '--archived']
+            command = [self.executable, 'run', '--standalone', '--format', 'json', '--archived', '--agent', AGENT]
             model = context.model or self.model
             if model:
                 command.extend(['--model', model])
