@@ -12,6 +12,7 @@ class LocalMicrophone {
     this.shared = null;
     this.audio = null;
     this.node = null;
+    this.capture = null;  // This turn of listening. Its last phrases are transcribed after it stops, even during the next one.
     this.level = 0;
     this.request = null;
     this.queued = [];
@@ -32,24 +33,27 @@ class LocalMicrophone {
       : t('Listening only to the meeting audio, without your microphone. Waiting for a question.');
   }
 
-  async start(mode = 'microphone') {
+  // `generation` is the turn of listening of the local process that the phrases belong to.
+  async start(mode = 'microphone', generation = null) {
     const media = navigator.mediaDevices;
     if (!media?.getUserMedia || !window.AudioContext) {
       throw new Error(t('Open the local panel in a browser with microphone access.'));
     }
     this.mode = mode;
+    const capture = { generation, listened: false, stopped: false, message: '', close: null };
+    this.capture = capture;
     try {
       if (mode === 'meeting') await this.shareMeeting(media);
       this.onStatus(t('Preparing audio capture.'));
       this.audio = new AudioContext({ sampleRate: 16000 });
       await this.audio.audioWorklet.addModule('/microphone-worklet.js');
-      this.node = new AudioWorkletNode(this.audio, 'meetintune-capture', { outputChannelCount: [1] });
+      // The worklet reads one channel: the browser mixes the two of a stereo call into it.
+      this.node = new AudioWorkletNode(this.audio, 'meetintune-capture',
+        { outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
       this.node.port.onmessage = (event) => {
-        if (event.data.samples) {
-          this.enqueue(event.data.samples);
-        } else {
-          this.updateMeter(event.data);
-        }
+        if (event.data.samples) this.enqueue({ ...event.data, capture });
+        else if (event.data.stopped) capture.close?.();
+        else if (!capture.stopped) this.updateMeter(event.data);
       };
       this.node.onprocessorerror = () => this.disconnect(t('Audio processing was interrupted. Start listening again.'));
       this.onStatus(t('Waiting for microphone permission.'));
@@ -62,7 +66,7 @@ class LocalMicrophone {
         if (mode !== 'meeting') throw error;
       }
       // Something stopped the capture while the browser asked for permission.
-      if (!this.audio) throw new Error(t('Audio processing was interrupted. Start listening again.'));
+      if (!this.audio) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
       // The node adds up its inputs: a single queue of sentences for your voice and everyone else's.
       for (const source of [this.stream, this.shared]) {
         if (!source) continue;
@@ -75,14 +79,17 @@ class LocalMicrophone {
       }
       this.node.connect(this.audio.destination);
       await this.audio.resume();
+      // The microphone or the shared audio ended meanwhile, and that already stopped the capture.
+      if (!this.audio) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
       this.lastFrame = this.lastSignal = performance.now();
       this.monitor = setInterval(() => this.checkSignal(), 1000);
-      this.listening = true;
+      this.listening = capture.listened = true;
       this.onStatus(this.waiting);
     } catch (error) {
       this.stop();
       if (error.name === 'NotAllowedError') throw new Error(t('Allow the microphone in your browser and try again.'));
       if (error.name === 'NotFoundError') throw new Error(t('The browser found no available microphone.'));
+      if (error.name === 'NotReadableError') throw new Error(t('The microphone could not be opened. Close any other program that is using it and try again.'));
       throw error;
     }
   }
@@ -124,8 +131,8 @@ class LocalMicrophone {
 
   disconnect(message) {
     if (!this.mode) return;
-    this.stop();
-    this.onDisconnect(message);
+    this.stop(message);
+    this.onDisconnect();
   }
 
   updateMeter({ level, speaking }) {
@@ -153,26 +160,34 @@ class LocalMicrophone {
     }
   }
 
-  async enqueue(samples) {
-    if (!this.active) return;
+  async enqueue(clip) {
+    const { capture } = clip;
+    if (!capture.listened) return;
     if (this.request) {
-      if (this.queued.length < 4) this.queued.push(samples);
+      // What was being said when it stopped is the last thing that arrives: it always fits.
+      if (capture.stopped || this.queued.filter((item) => item.capture === capture).length < 4) this.queued.push(clip);
       else this.onStatus(t('There is audio waiting to be checked. Wait for a pause before continuing.'));
       return;
     }
     const request = new AbortController();
     this.request = request;
+    this.tellChecking();
     try {
-      const { text, continuation } = await this.transcribe(encodeWav(samples), request.signal);
-      if (this.request !== request) return;
-      if (text) {
+      const { text, continuation } = await this.transcribe(encodeWav(clip.samples), request.signal, clip);
+      // The next turn of listening has its own messages; the question of the previous one still gets its card.
+      if (this.request !== request || capture !== this.capture) return;
+      if (capture.stopped) {
+        if (text) this.onText(text);
+        if (capture.message) this.onStatus(capture.message);
+      } else if (text) {
         this.onStatus(t('Last question detected'));
         this.onText(text);
       } else {
         this.onStatus(continuation ? t('Listening to the rest of the question…') : this.waiting);
       }
     } catch (error) {
-      if (!request.signal.aborted) this.onStatus(error.message);
+      // Once stopped, a connection that fails is told by the panel itself.
+      if (!request.signal.aborted && capture === this.capture && !(capture.stopped && error instanceof TypeError)) this.onStatus(error.message);
     } finally {
       if (this.request === request) {
         this.request = null;
@@ -182,22 +197,48 @@ class LocalMicrophone {
     }
   }
 
-  stop() {
-    this.request?.abort();
-    this.request = null;
-    this.queued.length = 0;
+  tellChecking() {
+    const { stopped, message } = this.capture;
+    if (stopped && message && this.request) this.onStatus(`${message} ${t('Checking the last thing it heard…')}`);
+  }
+
+  // Releases the microphone and the shared audio at once. What was already recorded is still transcribed.
+  stop(message = '') {
+    const { capture, node, audio } = this;
     clearInterval(this.monitor);
     this.monitor = null;
     this.reportedQuiet = false;
-    this.node?.disconnect();
-    this.node = null;
     for (const source of [this.stream, this.shared]) source?.getTracks().forEach((track) => track.stop());
-    this.stream = this.shared = null;
-    this.audio?.close().catch(() => {});
-    this.audio = null;
+    this.stream = this.shared = this.node = this.audio = null;
     this.level = 0;
     this.mode = null;
     this.listening = false;
+    if (!capture || capture.stopped) return;
+    capture.stopped = true;
+    capture.message = message;
+    if (message) this.onStatus(message);
+    this.tellChecking();
+    capture.close = () => {
+      capture.close = null;
+      node?.disconnect();
+      audio?.close().catch(() => {});
+    };
+    if (!node || !capture.listened) {
+      capture.close();
+      return;
+    }
+    node.onprocessorerror = null;
+    node.port.postMessage('stop');
+    setTimeout(() => capture.close?.(), 1000);  // If the audio was suspended, the worklet does not answer.
+  }
+
+  // The page is closing: nothing else can be sent.
+  discard() {
+    this.request?.abort();
+    this.request = null;
+    this.queued.length = 0;
+    if (this.capture) this.capture.listened = false;
+    this.stop();
   }
 }
 

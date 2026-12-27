@@ -1421,7 +1421,7 @@ class MeetInTuneTest(unittest.TestCase):
             self.assertEqual(ask.call_args.args[1], '¿Qué cubre la flag?')
             meeting.command('stop')
             meeting.command('start', 'microphone')
-            with self.assertRaises(ValueError):
+            with patch('meetintune.meeting.LAST_PHRASES', -1), self.assertRaises(ValueError):
                 meeting.accept_mic_text(active['generation'], 'Frase anterior')
 
     def test_identifies_spoken_questions_without_requiring_punctuation(self):

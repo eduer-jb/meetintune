@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 
 from . import system
 from .answer import NeedsPermission, Reply, cleaned, redact, shown
@@ -32,15 +33,36 @@ UNSAVED = N_('The sessions could not be saved to disk. The panel keeps trying: d
 SAVE_AGAIN = 5  # Seconds between two tries.
 # Seconds during which a "no evidence" is reused for the same question in the same context.
 NO_ANSWER_LASTS = 600
+# Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
+LAST_PHRASES = 5
 # What the person can send to the agent by hand: what was not asked, and what got no answer.
 ASKABLE = ('held', 'detected', 'no_answer', 'timeout', 'error')
+
+
+class Heard:
+    """What one turn of listening with the microphone hears, and the session it belongs to.
+
+    The last phrases are still being transcribed when listening stops. They go to the session and the context they
+    were said in, even if by then another session is open or the microphone is on again.
+    """
+
+    def __init__(self, session, language, vocabulary):
+        self.session, self.context, self.language, self.vocabulary = session, session.context, language, vocabulary
+        self.fragments = QuestionFragments()
+        self.transcribing = 0
+        self.stopped = None  # Seconds it listened, once it stops: nothing recorded later is accepted.
+        self.latest = 0.0
+
+    @property
+    def done(self):
+        return self.stopped is not None and not self.transcribing and time.monotonic() - self.latest > LAST_PHRASES
 
 
 class Meeting:
     """State of the listening and of the sessions. Each session keeps its context and its history."""
 
     def __init__(self, agents, sessions=(), active=None, save=None, transcript_path=None,
-                 auto_capture=False, detect=None):
+                 auto_capture=False, detect=None, positions=None):
         self.agents = agents or {}
         self.detect = detect
         self.catalog = Catalog()
@@ -52,6 +74,7 @@ class Meeting:
         self.save = save
         self.unsaved, self.save_again = '', 0.0
         self.transcript_path = transcript_path
+        self.positions = positions
         self.capture = Capture(auto_capture)
         self.opening = threading.Lock()
         self.lock = threading.Lock()
@@ -68,7 +91,7 @@ class Meeting:
         self.transcript = None
         self.file_transcript = None
         self.inbox = deque(maxlen=24)
-        self.mic_questions = QuestionFragments()
+        self.heard = {}  # Each microphone generation that may still send audio.
         self.pending = deque()
         self.reviewing = set()
         self.queries = {}  # By question, to stop the one of a question that is deleted.
@@ -341,13 +364,12 @@ class Meeting:
         self.source = source
         self.seconds = 0
         self.inbox.clear()
-        self.mic_questions = QuestionFragments()
         self.started = time.monotonic()
         self.state = 'running'
         if source == 'meeting':
             if self.transcript_path:
                 # After stopping and listening again, the file is still where it was: rereading it would duplicate the history.
-                self.file_transcript = self.file_transcript or Transcript(time.time_ns(), self.transcript_path)
+                self.file_transcript = self.file_transcript or Transcript(time.time_ns(), self.transcript_path, self.positions)
             self.transcript = self.file_transcript or Transcript(time.time_ns())
             if self.transcript_path:
                 self.message = t('Waiting for new phrases from the transcript file.')
@@ -358,28 +380,58 @@ class Meeting:
         else:
             self.transcript = None
             self.message = t('Waiting for a question.') if self.agent_locked() else self.missing_locked()
+            self.heard[self.generation] = Heard(self.session, self.language, self.vocabulary)
 
-    def accept_mic_text(self, generation, text):
+    @contextmanager
+    def transcribing(self, generation, end=None):
+        """Holds the turn of listening open while one of its phrases is transcribed. `end`: second of the recording it ends at."""
         with self.lock:
-            self.check_microphone_locked(generation)
-            questions = self.mic_questions.scan(text, self.language)
-            for question in questions:
-                self.inbox.append({'type': 'question', 'channel': 'mic', 'text': question})
-            return {'text': questions[-1] if questions else '', 'continuation': bool(self.mic_questions.pending)}
+            heard = self.heard_locked(generation)
+            # Another tab stopped it and this one has not noticed yet: what it goes on recording is not accepted.
+            if heard.stopped is not None and end is not None and end > heard.stopped + LAST_PHRASES:
+                raise ValueError(t('Audio listening is no longer active.'))
+            heard.transcribing += 1
+        try:
+            yield heard
+        finally:
+            with self.lock:
+                heard.transcribing -= 1
+                heard.latest = time.monotonic()
 
-    def check_microphone(self, generation):
+    def accept_mic_text(self, generation, text, start=None, end=None):
+        """`start` and `end`: seconds of the recording between which there is voice."""
         with self.lock:
-            self.check_microphone_locked(generation)
+            heard = self.heard_locked(generation)
+            questions = heard.fragments.scan(text, heard.language, start, end)
+            self.ask_heard_locked(heard, questions)
+            return {'text': questions[-1] if questions else '', 'continuation': bool(heard.fragments.pending)}
 
-    def check_microphone_locked(self, generation):
-        if self.state != 'running' or self.source != 'microphone' or generation != self.generation:
+    def heard_locked(self, generation):
+        heard = self.heard.get(generation)
+        if not heard or heard.done or (heard.stopped is None and self.state != 'running'):
             raise ValueError(t('Audio listening is no longer active.'))
+        return heard
+
+    def ask_heard_locked(self, heard, questions):
+        for question in questions:
+            if heard.stopped is None:
+                self.inbox.append({'type': 'question', 'channel': 'mic', 'text': question})
+            elif heard.session.id in self.sessions:
+                self.enqueue_locked(question, heard.session, heard.context)
+
+    def settle_heard_locked(self, closing=False):
+        """Asks the openings whose rest never came, and closes the turns of listening that have nothing left to send."""
+        for generation, heard in list(self.heard.items()):
+            if heard.done or closing:
+                self.ask_heard_locked(heard, heard.fragments.expired(at_once=True))
+                del self.heard[generation]
+            elif not heard.transcribing:
+                self.ask_heard_locked(heard, heard.fragments.expired())
 
     def pause_locked(self, message):
         self.seconds += time.monotonic() - self.started
         self.state = 'paused'
         self.inbox.clear()
-        self.mic_questions = QuestionFragments()
         self.message = message
 
     def finish_locked(self, message):
@@ -391,7 +443,9 @@ class Meeting:
                     self.enqueue_locked(event['text'])
         self.inbox.clear()
         self.state = 'idle'
-        self.mic_questions = QuestionFragments()
+        heard = self.heard.get(self.generation)
+        if heard and heard.stopped is None:
+            heard.stopped, heard.latest = self.seconds, time.monotonic()
         self.message = message
         try:
             self.capture.stop()
@@ -410,6 +464,7 @@ class Meeting:
             with self.lock:
                 if self.unsaved and time.monotonic() >= self.save_again:
                     self.persist_locked()
+                self.settle_heard_locked()
                 if self.state != 'idle':
                     self.read_questions_locked()
                 # What was already heard is asked even while listening is paused: the pause stops hearing, not answering.
@@ -449,27 +504,33 @@ class Meeting:
             except Exception as error:  # The rest of what was heard is still read.
                 print(f'{type(error).__name__}: {cleaned(error)}', file=sys.stderr, flush=True)
 
-    def enqueue_locked(self, text):
-        same = [question for question in self.questions.values() if plain(question.text) == plain(text)]
+    def enqueue_locked(self, text, session=None, context=None):
+        """Without `session`, the question belongs to the open one and its context."""
+        if session is None:
+            self.session.reopen()
+            session, context = self.session, self.context
+        here = session is self.session
+        same = [question for question in session.questions.values() if plain(question.text) == plain(text)]
         # A question already waiting for its query or its "Ask" button does not add another card when repeated.
         if any(question.status in ('queued', 'processing', 'held') for question in same):
             return
-        ready = bool(self.agent_locked())
+        ready = bool(context and context.agent in self.agents)
         # Without an agent there is nothing new to do with a question already on the list.
         if not ready and any(question.status == 'detected' for question in same):
             return
-        self.last_text = text
+        if here:
+            self.last_text = text
         # A filler or a question without a subject is not asked on its own: it stays in the list with its "Ask" button.
         held = lacks_a_subject(text)
         question = Question(self.next_question, text, time.time(), 'held' if held else 'queued' if ready else 'detected',
-                            agent=self.context.agent if self.context else 'claude')
+                            agent=context.agent if context else 'claude')
         self.next_question += 1
-        self.questions[question.id] = question
+        session.questions[question.id] = question
         # A repeated question shows the answer already in the history, without another query.
         # Only if it came from this same context: another folder or other permissions would give another answer.
         # A "no evidence" counts too, but only for a few minutes: the answer may show up later.
         # The time runs from the real query, not from the last time the question was repeated.
-        origin = self.context.public() if self.context else None
+        origin = context.public() if context else None
         known = next((earlier for earlier in reversed(same) if origin and earlier.origin
                       # An answer from before the model could be chosen came from the default one.
                       and {'model': '', **earlier.origin} == origin
@@ -481,9 +542,10 @@ class Meeting:
         elif held:
             pass
         elif ready:
-            self.message = ''
-            self.pending.append((question, self.session, self.context))
-        else:
+            if here:
+                self.message = ''
+            self.pending.append((question, session, context))
+        elif here:
             self.message = self.missing_locked()
         self.persist_locked()
 
@@ -542,6 +604,7 @@ class Meeting:
         self.closed.set()
         with self.lock:
             self.finish_locked(t('Listening stopped.'))
+            self.settle_heard_locked(closing=True)
             if self.unsaved:
                 self.persist_locked()
         with self.opening:

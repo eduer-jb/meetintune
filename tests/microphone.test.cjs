@@ -72,3 +72,164 @@ test('sends a long question after a brief pause', () => {
   feed(processor, 0, 30);
   assert.equal(messages.filter(({ samples }) => samples).length, 1);
 });
+
+const clipsOf = (messages) => messages.filter(({ samples }) => samples);
+
+test('without a long pause, cuts at a gap between sentences and passes the rest on', () => {
+  const { processor, messages } = capture();
+  feed(processor, 0, 40);
+  // Three sentences of 4, 4 and 5 s, 0.55 s apart: the limit of 11 s falls in the middle of the third.
+  for (const seconds of [4, 4, 5]) {
+    feed(processor, .02, seconds * 125);
+    feed(processor, 0, 69);
+  }
+  feed(processor, 0, 200);
+  const [first, second, ...more] = clipsOf(messages);
+  assert.equal(more.length, 0);
+  const seconds = ({ samples }) => samples.length / 16000;
+  assert.ok(seconds(first) > 8.6 && seconds(first) < 9.5, String(seconds(first)));
+  assert.ok(second.samples.length > 16000 * 5);
+  // Nothing is lost or repeated between both, and each says where its voice is.
+  assert.ok(Math.abs(second.start - first.end - .55) < .03);
+  assert.ok(Math.abs(second.end - second.start - 5) < .03);
+});
+
+test('without any gap, cuts the phrase where it is', () => {
+  const { processor, messages } = capture();
+  // Speech with only the brief silences of its consonants.
+  for (let block = 0; block < 1500; block += 25) {
+    feed(processor, .02, 20);
+    feed(processor, .0005, 5);
+  }
+  const [first] = clipsOf(messages);
+  assert.equal(first.samples.length, 16000 * 11);
+});
+
+test('on stop, hands over the phrase being recorded and records nothing else', () => {
+  const { processor, messages } = capture();
+  feed(processor, .02, 200);
+  processor.port.onmessage({ data: 'stop' });
+  assert.equal(clipsOf(messages).length, 1);
+  assert.equal(messages[messages.length - 1].stopped, true);
+  const before = messages.length;
+  assert.equal(processor.process([[new Float32Array(128).fill(.02)]]), false);
+  assert.equal(messages.length, before);
+});
+
+// The panel class with a fake browser: `transcribe` returns what each phrase resolves to, when the test says so.
+function microphone({ getUserMedia, resume } = {}) {
+  const track = () => ({ readyState: 'live', muted: false, stopped: false, stop() { this.stopped = true; }, addEventListener(_name, end) { this.end = end; } });
+  const tracks = [];
+  const nodes = [];
+  const statuses = [];
+  const texts = [];
+  const calls = [];
+  class AudioContext {
+    constructor() { this.state = 'running'; this.audioWorklet = { addModule: async () => {} }; this.closed = false; }
+    createMediaStreamSource() { return { connect() {} }; }
+    async resume() { await resume?.(tracks); }
+    async close() { this.closed = true; }
+  }
+  class AudioWorkletNode {
+    constructor(context, _name, options) {
+      Object.assign(this, { context, options, sent: [], port: { postMessage: (message) => this.sent.push(message) } });
+      nodes.push(this);
+    }
+    connect() {}
+    disconnect() {}
+  }
+  class MediaStream { constructor(list) { this.list = list; } getTracks() { return this.list; } getAudioTracks() { return this.list; } }
+  const window = { AudioContext };
+  const scope = { window, AudioContext, AudioWorkletNode, MediaStream, AbortController, performance, setTimeout, clearInterval,
+    setInterval: () => 0, t: (text) => text,
+    navigator: { mediaDevices: { getUserMedia: getUserMedia || (async () => { tracks.push(track()); return new MediaStream([tracks[tracks.length - 1]]); }) } } };
+  vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../meetintune/panel/microphone.js'), 'utf8')}
+this.LocalMicrophone = LocalMicrophone;`, scope);
+  const ended = [];
+  const mic = new scope.LocalMicrophone((status) => statuses.push(status), (text) => text !== undefined && texts.push(text),
+    (_audio, signal, clip) => new Promise((resolve, reject) => calls.push({ generation: clip.capture.generation, signal, resolve, reject })),
+    () => ended.push(true));
+  const say = (node, start = 1, end = 2) => node.port.onmessage({ data: { samples: new Float32Array(160), start, end } });
+  return { mic, nodes, tracks, statuses, texts, calls, ended, say };
+}
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('stopping releases the microphone at once and still transcribes what was recorded', async () => {
+  const { mic, nodes, tracks, statuses, texts, calls, say } = microphone();
+  await mic.start('microphone', 7);
+  say(nodes[0]);
+  say(nodes[0]);
+  mic.stop('Listening stopped.');
+  assert.ok(tracks[0].stopped);
+  assert.equal(mic.active, false);
+  assert.deepEqual(nodes[0].sent, ['stop']);
+  assert.equal(calls[0].signal.aborted, false);
+  say(nodes[0]);  // The end of the phrase that was being said.
+  nodes[0].port.onmessage({ data: { stopped: true } });
+  assert.ok(nodes[0].context.closed);
+  for (const text of ['', '', 'What does the retry job do?']) {
+    assert.equal(statuses[statuses.length - 1], 'Listening stopped. Checking the last thing it heard…');
+    calls[calls.length - 1].resolve({ text });
+    await turn();
+  }
+  assert.deepEqual(calls.map(({ generation }) => generation), [7, 7, 7]);
+  assert.deepEqual(texts, ['What does the retry job do?']);
+  assert.equal(statuses[statuses.length - 1], 'Listening stopped.');
+});
+
+test('the last phrases of a turn of listening do not touch the next one', async () => {
+  const { mic, nodes, statuses, texts, calls, say } = microphone();
+  await mic.start('microphone', 1);
+  say(nodes[0]);
+  mic.stop('Listening stopped.');
+  await mic.start('microphone', 2);
+  const before = statuses.length;
+  say(nodes[1]);
+  say(nodes[0]);
+  calls[0].resolve({ text: 'Late question of the first turn?' });
+  await turn();
+  assert.equal(calls[1].generation, 2);
+  calls[1].resolve({ text: 'Question of the second turn?' });
+  await turn();
+  calls[2].reject(new Error('Whisper could not transcribe the last audio chunk.'));
+  await turn();
+  assert.deepEqual(calls.map(({ generation }) => generation), [1, 2, 1]);
+  assert.deepEqual(texts, ['Question of the second turn?']);
+  assert.deepEqual(statuses.slice(before), ['Last question detected']);
+  assert.ok(mic.active);
+});
+
+test('a last phrase that fails says why, and closing the page drops what is left', async () => {
+  const { mic, nodes, statuses, calls, say } = microphone();
+  await mic.start('microphone', 1);
+  say(nodes[0]);
+  mic.stop('Listening stopped.');
+  calls[0].reject(new Error('Whisper could not transcribe the last audio chunk.'));
+  await turn();
+  assert.equal(statuses[statuses.length - 1], 'Whisper could not transcribe the last audio chunk.');
+  await mic.start('microphone', 2);
+  say(nodes[1]);
+  mic.discard();
+  say(nodes[1]);
+  assert.ok(calls[1].signal.aborted);
+  assert.equal(calls.length, 2);
+});
+
+test('mixes a stereo call into the one channel the worklet reads', async () => {
+  const { mic, nodes } = microphone();
+  await mic.start();
+  const { channelCount, channelCountMode } = nodes[0].options;
+  assert.deepEqual([channelCount, channelCountMode], [1, 'explicit']);
+});
+
+test('does not stay listening when the microphone ends while it starts', async () => {
+  const { mic, ended } = microphone({ resume: async (tracks) => tracks[0].end() });
+  await assert.rejects(mic.start(), /The microphone is no longer available/);
+  assert.equal(mic.active, false);
+  assert.equal(ended.length, 1);
+});
+
+test('explains a microphone that another program is using', async () => {
+  const { mic } = microphone({ getUserMedia: async () => { throw Object.assign(new Error('Could not start audio source'), { name: 'NotReadableError' }); } });
+  await assert.rejects(mic.start(), /Close any other program that is using it/);
+});

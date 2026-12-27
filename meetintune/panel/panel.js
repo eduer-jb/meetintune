@@ -208,18 +208,19 @@ const questionHistory = new QuestionHistory({
 const mic = new LocalMicrophone(micStatus, (text) => {
   if (text !== undefined) write('speech-text', text);
   drawSignal();
-}, async (audio, signal) => {
+}, async (audio, signal, { capture, start, end }) => {
   const response = await fetch('/api/audio', {
     method: 'POST', signal,
-    headers: { 'Content-Type': 'audio/wav', 'X-MeetInTune-Generation': String(micGeneration), 'X-MeetInTune-Key': accessKey,
+    headers: { 'Content-Type': 'audio/wav', 'X-MeetInTune-Generation': String(capture.generation), 'X-MeetInTune-Key': accessKey,
+      'X-MeetInTune-Start': String(Math.round(start * 1000)), 'X-MeetInTune-End': String(Math.round(end * 1000)),
       'X-MeetInTune-Language': i18n.language },
     body: audio
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || t('Local transcription did not respond.'));
   return result;
-}, (message) => {
-  micStatus(message);
+}, () => {
+  // During another action this does nothing: `refresh` stops the local process afterwards.
   if (state.state !== 'idle') control('stop');
 });
 
@@ -513,8 +514,10 @@ async function refresh() {
     }
     if (mic.active && micGeneration !== null && (state.state !== 'running' || state.generation !== micGeneration)) {
       micGeneration = null;
-      mic.stop();
-      micStatus(state.message || t('Listening ended.'));
+      mic.stop(state.message || t('Listening ended.'));
+    } else if (!mic.active && micGeneration !== null && state.state === 'running' && state.generation === micGeneration) {
+      // The audio ended during another action, or the order to stop did not arrive: nobody is listening anymore.
+      return control('stop');
     }
     render();
     if (lostGeneration !== null && state.state === 'running' && state.generation === lostGeneration) await control('stop');
@@ -527,8 +530,7 @@ async function refresh() {
       if (micGeneration !== null) {
         lostGeneration = micGeneration;
         micGeneration = null;
-        mic.stop();
-        micStatus(t('The connection to the local process was lost. Listening stopped.'));
+        mic.stop(t('The connection to the local process was lost. Listening stopped.'));
       }
       state = { ...state, state: 'idle', message: t('The connection to the local process was lost.') };
       render();
@@ -572,14 +574,10 @@ async function run(action, report = (error) => tell(error.message, { failed: tru
 
 function control(action) {
   return run(async () => {
+    // The microphone is released first: it does not wait for the local process.
+    if (action === 'stop' && mic.active) mic.stop(t('Listening stopped.'));
     const next = await api('/api/listen', { action, session: action === 'start' ? state.session : undefined });
-    if (action === 'stop') {
-      micGeneration = null;
-      if (mic.active) {
-        mic.stop();
-        micStatus(t('Listening stopped.'));
-      }
-    }
+    if (action === 'stop') micGeneration = null;
     if (action === 'start') {
       $('speech').hidden = true;
       write('speech-text', '');
@@ -612,7 +610,7 @@ function listen(mode) {
     micGeneration = state.generation;
     try {
       mic.meetingInput = chosenInput();
-      await mic.start(mode);
+      await mic.start(mode, micGeneration);
     } catch (error) {
       micGeneration = null;
       state = await api('/api/listen', { action: 'stop' });
@@ -1013,12 +1011,13 @@ $('toggle').addEventListener('click', () => listen('microphone'));
 $('meeting-start').addEventListener('click', () => listen('meeting'));
 $('transcriber-start').addEventListener('click', () => control('start'));
 $('pause').addEventListener('click', () => control(state.state === 'paused' ? 'resume' : 'pause'));
-$('stop').addEventListener('click', () => state.state !== 'idle' ? control('stop') : mic.stop());
+$('stop').addEventListener('click', () => state.state !== 'idle' ? control('stop') : mic.stop(t('Listening stopped.')));
 window.addEventListener('pagehide', () => {
-  if (mic.active) {
+  // Also while the browser asks for the microphone: the local process is already listening.
+  if (mic.active || micGeneration !== null) {
     const shouldStop = micGeneration !== null;
     micGeneration = null;
-    mic.stop();
+    mic.discard();
     // `keepalive` lets the call finish even if the page closes; a `sendBeacon` cannot carry the key.
     if (shouldStop) {
       fetch('/api/listen', { method: 'POST', keepalive: true, body: '{"action":"stop"}',
