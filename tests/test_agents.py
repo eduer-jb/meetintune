@@ -153,6 +153,10 @@ class AgentsTest(unittest.TestCase):
         for settings in self.prepared(self.settings(self.root / 'other', json={}), extensions=True)[1]:
             self.assertEqual(verdict(settings, 'opencode_worktree_create'), 'deny')
             self.assertNotIn('*', [rule['action'] for rule in settings['permissions']])
+        # The "Secret files" permission of the session also counts for OpenCode, and not without a folder.
+        for options, effect in (({}, 'allow'), ({'extensions': True}, 'allow'), ({'sources': 'web'}, 'deny')):
+            settings = self.prepared(self.settings(self.root / 'other', json={}), secrets=True, **options)[1][0]
+            self.assertEqual(verdict(settings, 'read', '.env'), effect)
 
     def test_goes_deeper_with_the_form_of_opencode_that_takes_a_model(self):
         self.assertEqual(OpenCode('opencode').interactive(self.context), ['opencode', '--prompt'])
