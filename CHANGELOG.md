@@ -46,7 +46,7 @@ The first stable version.
 - In a browser that does not share tab audio, the panel says so before opening the share picker, instead of failing after it.
 - The texts no longer ask for Chrome: the panel works in any current browser.
 - On Linux, Whisper is now installed from the official whisper.cpp build into the data folder, with `sudo apt install libgomp1` as its only system step. The guide used to ask for Homebrew, which most Linux systems do not have.
-- The setup guides are now tested: every change checks their commands, and every week a workflow runs them on Linux, Windows and macOS and transcribes a spoken question with each engine.
+- The setup guides are now tested: every change checks their commands, and every week a workflow runs them on Linux, Windows and macOS and transcribes a spoken question with Whisper small and Parakeet.
 - The panel, the README and the site remind you to tell the people in the call that Meet in Tune transcribes what they say. The site footer says that GitHub Pages logs visitors' IP addresses and that the software comes without warranty.
 - Without the access key, the panel says where the link is (the last one in the terminal where Meet in Tune runs) and what to do if that terminal was closed.
 - The logo of the panel opens the project site, in the language of the panel.
@@ -56,7 +56,7 @@ The first stable version.
 
 The project is now called **Meet in Tune** (it was Meet Sintonía): the name says what it is for, a meeting in tune with the code.
 
-- The repository is `eduer-jb/meetintune`, the command and the package are `meetintune`, and the Python package folder is `meetintune/`. Reinstall with `pipx install git+https://github.com/eduer-jb/meetintune.git@v0.4.0`; `python3 assistant.py` works as before.
+- The repository is `eduer-jb/meetintune`, the command and the package are `meetintune`, and the Python package folder is `meetintune/`. Reinstall it with `pipx`; `python3 assistant.py` works as before.
 - The data folder is now `MeetInTune`. If you already have the `Sintonia` folder, it keeps being used and nothing is moved; to adopt the new name, close the panel and rename the folder.
 - Each browser needs the entry link once more: the saved access key and the panel language are stored under the new name.
 - New wordmark with the new name, set in Red Hat Display; the icon does not change.

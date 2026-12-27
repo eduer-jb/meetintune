@@ -39,14 +39,15 @@ curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper
 
 ## Open the panel
 
-From the `meetintune` folder:
+The first time, download the project. In the terminal, go to the folder where you want to keep it and run:
 
 ```sh
+git clone https://github.com/eduer-jb/meetintune.git
 cd meetintune
 python3 assistant.py --profile --open
 ```
 
-On Windows, from PowerShell, the command is `python assistant.py --profile --open`.
+After that, open it from the `meetintune` folder with only the last line. On Windows, from PowerShell, that line is `python assistant.py --profile --open`.
 
 If you installed it with `pipx` or `uvx` (see the [README](../README.md)), the command is `meetintune --profile --open` from any folder.
 
@@ -85,5 +86,13 @@ Listening and transcribing spend no tokens. Each detected question, however, is 
 - **Port 8767 is in use:** open the panel on another port, for example `python3 assistant.py --profile --open --port 8770`.
 - **A query error on every card:** the agent is not signed in or its version is old. Try it in Terminal inside the context folder.
 - **It does not detect the questions:** open the panel with `--log-phrases` and look in Terminal at which phrases it is transcribing.
+
+## Uninstall
+
+1. Close the panel with Ctrl+C.
+2. Remove the program: `pipx uninstall meetintune` if you installed it with pipx, or delete the `meetintune` folder if you downloaded it.
+3. Your data stays in the data folder (`~/Library/Application Support/MeetInTune` on macOS, `~/.local/share/MeetInTune` on Linux and `%LOCALAPPDATA%\MeetInTune` on Windows): the sessions with their questions and answers, the access key and the transcription models. Delete that folder if you no longer want them. If you used the project when it was called Meet Sintonía, the folder is named `Sintonia`.
+
+The agents and Whisper are separate programs: they stay installed.
 
 `README.md` explains the rest of the options: the data folder on each system, the linked conversation, Meeting Transcriber and the tests.

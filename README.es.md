@@ -19,7 +19,7 @@ Panel local que escucha una reunión, detecta las preguntas y las responde en se
 
 - **El audio no sale de tu equipo.** Se transcribe en local con Whisper o Parakeet; al agente solo llega el texto de la pregunta.
 - **Los agentes solo leen.** Cada consulta corre en el modo de solo lectura del agente: no puede escribir ni cambiar nada. Hasta dónde puede leer cada agente, y qué puede hacer todavía cada uno, está en [SECURITY.md](SECURITY.md).
-- **Español e inglés.** El idioma de la reunión se elige por sesión, o se detecta solo; el de las respuestas se elige aparte.
+- **Español e inglés.** El idioma de la reunión se elige por sesión, o se detecta solo; el de las respuestas se elige aparte. El panel también está en los dos.
 - **Sin paquetes de Python que instalar.** Aparte de tu agente y un motor de transcripción, es Python de la biblioteca estándar y HTML, CSS y JavaScript sin compilar.
 
 <p align="center"><img src="docs/screenshots/answers.es.png" alt="Tres preguntas: una respondida con archivo y línea, una marcada Sin evidencia con los botones Consultar y Profundizar, y una respondida con una página web." width="630"><br><sub>Una respondida desde el código, una sin evidencia que puedes volver a consultar y una respondida desde la web.</sub></p>
@@ -32,9 +32,9 @@ Una reunión en inglés se puede leer en español, o al revés: la tarjeta muest
 ## Qué sale de tu equipo
 
 - **El audio y la conversación se quedan.** El audio se transcribe en tu equipo y se borra. Las frases que no son preguntas se descartan ahí: no se guardan ni se envían a ningún sitio.
-- **Cada pregunta detectada va a tu agente**, una por consulta, con el nombre de la carpeta y de sus proyectos, el vocabulario de la sesión e instrucciones fijas. Nada más de la reunión viaja con ella; una prueba falla si eso cambia.
-- **Lo que el agente lee para responder va a su proveedor**, con tu propia cuenta, igual que cuando usas ese agente a mano en esa carpeta. Meet in Tune no añade ningún otro destino ni tiene servidor propio.
-- **Las búsquedas web solo salen si eliges «Carpeta y web» o «Solo web».**
+- **Cada pregunta detectada va a tu agente**, una por consulta, con el nombre de la carpeta y de sus proyectos, el vocabulario de la sesión e instrucciones fijas. Nada más de la reunión viaja con ella; una prueba (`test_only_the_question_reaches_the_agent_and_never_the_rest_of_the_conversation`) falla si eso cambia.
+- **Lo que el agente lee para responder va a su proveedor**, con tu propia cuenta, igual que cuando usas ese agente a mano en esa carpeta. Meet in Tune no tiene servidor propio.
+- **Las búsquedas web solo salen si eliges «Carpeta y web» o «Solo web».** Van por el buscador de tu agente. OpenCode busca a través de otra empresa: Exa, salvo que tu configuración de OpenCode indique otra. Al agente se le pide no poner contenido de tus archivos en una búsqueda, pero es una instrucción y no un bloqueo: para un proyecto confidencial usa «Solo carpeta».
 
 **Avisa a las personas de la llamada.** Meet in Tune transcribe lo que dicen todos, aunque solo guarde las preguntas. Según dónde estén tú y ellas, la ley puede exigir su consentimiento, y tu empresa o tu cliente pueden tener reglas sobre herramientas de reuniones y sobre enviar código o preguntas a un proveedor de IA. Comprobarlo te corresponde.
 
@@ -58,6 +58,8 @@ uvx --from git+https://github.com/eduer-jb/meetintune.git@v1.0.0 meetintune --pr
 ```
 
 Desde una copia del repositorio sirve `pipx install .`. El paquete no instala nada más: Meet in Tune solo usa la biblioteca estándar de Python. Aún no está en PyPI.
+
+Para quitarlo, mira [Uninstall](docs/setup.md#uninstall), en inglés.
 
 ### Sistemas
 
@@ -148,7 +150,7 @@ El inglés es el idioma de origen de todos los textos. Las traducciones al espa�
 
 Si deja de detectar preguntas, inicia el panel con `--log-phrases`: la terminal muestra cada frase transcrita, su duración y si se detectó una pregunta.
 
-Ejecuta `python3 -B -m unittest discover -s tests` y `node --test tests/microphone.test.cjs` desde esta carpeta. Las pruebas usan transcripciones y respuestas controladas.
+Ejecuta `python3 -B -m unittest discover -s tests` y `node --test "tests/*.test.cjs"` desde esta carpeta. Las pruebas usan transcripciones y respuestas controladas.
 
 Cada push y cada pull request pasan por el flujo de [`.github/workflows/ci.yml`](.github/workflows/ci.yml): las pruebas en Linux, macOS y Windows, `ruff` para Python, la sintaxis del JavaScript y `gitleaks` sobre todo el historial.
 

@@ -32,8 +32,8 @@ A meeting in English can be read in Spanish, or the other way round: the card sh
 
 - **The audio and the conversation stay.** The audio is transcribed on your machine and deleted. Phrases that are not questions are discarded there: they are not saved and they are not sent anywhere.
 - **Each detected question goes to your agent**, one per query, with the name of the folder and its projects, the vocabulary of the session and fixed instructions. Nothing else from the meeting travels with it; a test (`test_only_the_question_reaches_the_agent_and_never_the_rest_of_the_conversation`) fails if that changes.
-- **What the agent reads to answer goes to its provider**, with your own account, exactly as when you use that agent by hand in that folder. Meet in Tune adds no other destination and has no server of its own.
-- **Web searches go out only if you choose "Folder and web" or "Web only".**
+- **What the agent reads to answer goes to its provider**, with your own account, exactly as when you use that agent by hand in that folder. Meet in Tune has no server of its own.
+- **Web searches go out only if you choose "Folder and web" or "Web only".** They go through the search of your agent. OpenCode searches through another company: Exa, unless your OpenCode settings name another. The agent is told not to put content from your files in a search, but that is an instruction and not a barrier: for a confidential project use "Folder only".
 
 **Tell the people in the call.** Meet in Tune transcribes what everyone says, even though it keeps only the questions. Depending on where you and they are, the law may require their consent, and your employer or client may have rules about meeting tools and about sending code or questions to an AI provider. Checking this is your responsibility.
 
@@ -57,6 +57,8 @@ uvx --from git+https://github.com/eduer-jb/meetintune.git@v1.0.0 meetintune --pr
 ```
 
 From a copy of the repository, `pipx install .` works. The package installs nothing else: Meet in Tune only uses the Python standard library. It is not on PyPI yet.
+
+To remove it, see [Uninstall](docs/setup.md#uninstall).
 
 ### Systems
 
@@ -147,7 +149,7 @@ English is the source language of every text. The Spanish translations live in `
 
 If it stops detecting questions, start the panel with `--log-phrases`: the terminal shows each transcribed phrase, its duration and whether a question was detected.
 
-Run `python3 -B -m unittest discover -s tests` and `node --test tests/microphone.test.cjs` from this folder. The tests use controlled transcriptions and answers.
+Run `python3 -B -m unittest discover -s tests` and `node --test "tests/*.test.cjs"` from this folder. The tests use controlled transcriptions and answers.
 
 Every push and every pull request goes through the workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml): the tests on Linux, macOS and Windows, `ruff` for Python, the JavaScript syntax and `gitleaks` over the whole history.
 

@@ -16,7 +16,7 @@ python3 assistant.py --profile --open
 
 ```sh
 python3 -B -m unittest discover -s tests
-node --test tests/microphone.test.cjs
+node --test "tests/*.test.cjs"
 ruff check .
 ```
 
@@ -24,7 +24,7 @@ ruff check .
 
 ## Setup guides
 
-The commands in the panel's **How to set it up** guides are code too: a person copies them as they are. `tests/test_guides.py` checks them on every change without running them (one command per step and system, downloads from the expected places, the file names and folders the code reads). The **Setup guides** workflow runs them for real every week on Linux (x64, ARM and fresh Ubuntu and Debian images), Windows and macOS, and transcribes a spoken question with each engine. It also runs when a pull request touches the guides, and you can start it by hand from the **Actions** tab.
+The commands in the panel's **How to set it up** guides are code too: a person copies them as they are. `tests/test_guides.py` checks them on every change without running them (one command per step and system, downloads from the expected places, the file names and folders the code reads). The **Setup guides** workflow runs them for real every week on Linux (x64, ARM and fresh Ubuntu and Debian images), Windows and macOS, and transcribes a spoken question with Whisper small and Parakeet; of Whisper turbo it only checks that the downloads answer. It also runs when a pull request touches the guides, and you can start it by hand from the **Actions** tab.
 
 ## Before a release
 
