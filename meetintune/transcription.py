@@ -1,5 +1,6 @@
 import json
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
@@ -11,11 +12,13 @@ TRANSCRIBER = Path.home() / 'Library/Application Support/MeetingTranscriber'
 
 
 class Transcript:
-    def __init__(self, cutoff, explicit_path=None):
+    def __init__(self, cutoff, explicit_path=None, positions=None):
+        """`positions` is the file that remembers how far a given transcript was read, for when the panel starts again."""
         self.cutoff = cutoff
         self.explicit_path = explicit_path
+        self.positions = positions
         self.path = None
-        self.offset = 0
+        self.offset = self.saved().get(str(explicit_path), 0) if explicit_path else 0
 
     def read(self):
         if self.path is None:
@@ -23,7 +26,10 @@ class Transcript:
         if self.path is None:
             return []
         events = []
+        before = self.offset
         with self.path.open('rb') as handle:
+            if handle.seek(0, 2) < self.offset:
+                self.offset = 0  # The file was cut or written again: what it has now is new.
             handle.seek(self.offset)
             for _ in range(256):
                 line = handle.readline()
@@ -36,7 +42,32 @@ class Transcript:
                     continue
                 if isinstance(event, dict):
                     events.append(event)
+        if self.offset != before and self.explicit_path:
+            self.remember()
         return events
+
+    def saved(self):
+        try:
+            saved = json.loads(self.positions.read_text(encoding='utf-8')) if self.positions else {}
+        except (OSError, ValueError):
+            return {}
+        return {path: offset for path, offset in saved.items() if type(offset) is int and offset >= 0} if isinstance(saved, dict) else {}
+
+    def remember(self):
+        if not self.positions:
+            return
+        saved = self.saved()
+        saved.pop(str(self.explicit_path), None)
+        latest = dict([*saved.items(), (str(self.explicit_path), self.offset)][-20:])
+        path = None
+        try:
+            with tempfile.NamedTemporaryFile('w', dir=self.positions.parent, delete=False, encoding='utf-8') as handle:
+                path = Path(handle.name)
+                json.dump(latest, handle)
+            path.replace(self.positions)
+        except OSError:
+            if path:  # Without it, the next start reads the file from the beginning, as the first time.
+                path.unlink(missing_ok=True)
 
     def find_recording(self):
         if self.explicit_path:
