@@ -6,7 +6,7 @@ from pathlib import Path
 from .i18n import t
 from .parakeet import Parakeet
 from .sessions import SUPPORT
-from .whisper import MODELS, Whisper
+from .whisper import MODELS, Whisper, clear_leftovers
 
 
 CHOICE = SUPPORT / 'transcription.json'
@@ -28,6 +28,7 @@ class Transcriber:
     @classmethod
     def local(cls, custom=None, path=CHOICE):
         """Local engines of the panel; with `custom` only that model is offered, chosen when the panel opens."""
+        clear_leftovers()
         if custom:
             return cls({'whisper-custom': (f'Whisper {custom.stem.replace("ggml-", "")}', Whisper(custom))})
         engines = {key: (name, Whisper(MODELS / file)) for key, name, file in LOCAL}

@@ -8,7 +8,7 @@ from pathlib import Path
 from . import system
 from .i18n import t
 from .system import SUPPORT
-from .whisper import validate_wav
+from .whisper import AUDIO_FOLDER, TURN, validate_wav
 
 
 SHERPA = SUPPORT / 'sherpa'
@@ -53,10 +53,10 @@ class Parakeet:
         if not self.ready:
             raise RuntimeError(t('Parakeet needs the sherpa-onnx program and its model.'))
         validate_wav(data)
-        if not self.lock.acquire(blocking=False):
+        if not self.lock.acquire(timeout=TURN):
             raise RuntimeError(t('Parakeet is still processing the previous phrase.'))
         try:
-            with tempfile.TemporaryDirectory(prefix='meetintune-audio-') as directory:
+            with tempfile.TemporaryDirectory(prefix=AUDIO_FOLDER) as directory:
                 wav = Path(directory) / 'input.wav'
                 wav.write_bytes(data)
                 command = [self.executable, f'--encoder={self.model / FILES[0]}', f'--decoder={self.model / FILES[1]}',

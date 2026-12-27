@@ -1,8 +1,11 @@
 import io
+import os
 import re
+import stat
 import subprocess
 import tempfile
 import threading
+import time
 import unicodedata
 import wave
 from difflib import SequenceMatcher
@@ -30,6 +33,12 @@ PROMPTS = {'es': VOCABULARY,
 # Silero voice detector for whisper.cpp. With it, a chunk of noise comes out empty;
 # without it, Whisper makes up a phrase or repeats the vocabulary hint, and that phrase may end up in a query.
 VAD = MODELS / 'ggml-silero-v5.1.2.bin'
+# Each phrase is transcribed in its own temporary folder, deleted at once. Only a process killed halfway leaves it behind.
+AUDIO_FOLDER = 'meetintune-audio-'
+# Longer than any transcription: a more recent folder may belong to another panel that is open.
+LEFTOVER_AGE = 3600
+# Seconds a phrase waits for the previous one: after stopping and listening again, the last phrase may still be in progress.
+TURN = 30
 RATE = 16000
 MAX_WAV_BYTES = RATE * 2 * 12 + 1024
 
@@ -65,10 +74,10 @@ class Whisper:
         if not self.ready:
             raise RuntimeError(t('Local Whisper needs the executable and the multilingual model.'))
         validate_wav(data)
-        if not self.lock.acquire(blocking=False):
+        if not self.lock.acquire(timeout=TURN):
             raise RuntimeError(t('Whisper is still processing the previous phrase.'))
         try:
-            with tempfile.TemporaryDirectory(prefix='meetintune-audio-') as directory:
+            with tempfile.TemporaryDirectory(prefix=AUDIO_FOLDER) as directory:
                 wav = Path(directory) / 'input.wav'
                 output = Path(directory) / 'text'
                 wav.write_bytes(data)
@@ -86,16 +95,35 @@ class Whisper:
                     subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25)
                 written = output.with_suffix('.txt')
                 text = written.read_text(encoding='utf-8', errors='replace').strip()[:1500] if written.is_file() else ''
-                return '' if echoes_vocabulary(text, prompt) else text
+                # The voice detector already leaves noise empty: with it, a question like those of the hint is a real one.
+                hint = re.sub(r'[^.?]*\?', '', prompt) if self.vad.is_file() else prompt
+                return '' if echoes_vocabulary(text, hint) else text
         except (OSError, subprocess.SubprocessError) as error:
             raise RuntimeError(t('Whisper could not transcribe the last audio chunk.')) from error
         finally:
             self.lock.release()
 
 
+def clear_leftovers(folder=None):
+    """Deletes the audio that a panel killed in the middle of a transcription left in the temporary folder."""
+    for path in Path(folder or tempfile.gettempdir()).glob(f'{AUDIO_FOLDER}*'):
+        try:
+            found = path.lstat()
+            # Only a real folder of this user: neither a link (or a Windows junction) nor what another account put there.
+            if (not stat.S_ISDIR(found.st_mode) or getattr(found, 'st_reparse_tag', 0)
+                    or (hasattr(os, 'getuid') and found.st_uid != os.getuid()) or time.time() - found.st_mtime < LEFTOVER_AGE):
+                continue
+            for name in ('input.wav', 'text.txt'):
+                (path / name).unlink(missing_ok=True)
+            path.rmdir()  # With anything else inside it fails, and the folder stays.
+        except OSError:
+            continue
+
+
 def plain(text):
-    letters = unicodedata.normalize('NFD', text.casefold())
-    return ' '.join(re.sub(r'[^a-z0-9 ]', ' ', ''.join(c for c in letters if not unicodedata.combining(c))).split())
+    """The text without accents, marks or capitals, to recognize a repeated question. "C", "C++" and "C#" stay different."""
+    letters = re.sub('([a-z])[\u0300-\u036f]+', r'\1', unicodedata.normalize('NFD', text.casefold()))
+    return ' '.join(re.findall(r'[^\W_]+(?:\++|#)?', unicodedata.normalize('NFC', letters)))
 
 
 def echoes_vocabulary(text, prompt=VOCABULARY):
