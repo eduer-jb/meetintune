@@ -68,6 +68,7 @@ class Meeting:
         self.mic_questions = QuestionFragments()
         self.pending = deque()
         self.reviewing = set()
+        self.queries = {}  # By question, to stop the one of a question that is deleted.
         self.next_question = 1 + max((key for session in self.sessions.values() for key in session.questions),
                                      default=0)
         self.worker = threading.Thread(target=self.keep_following, daemon=True)
@@ -187,7 +188,9 @@ class Meeting:
                 self.activate_locked(next(reversed(self.sessions.values())))
             else:
                 self.persist_locked()
-            return self.snapshot_locked()
+            stopped, state = self.queries_locked(session.questions), self.snapshot_locked()
+        self.stop_queries(stopped)
+        return state
 
     def delete_question(self, question_id):
         with self.lock:
@@ -195,7 +198,17 @@ class Meeting:
             if question:
                 self.pending = deque(item for item in self.pending if item[0] is not question)
                 self.persist_locked()
-            return self.snapshot_locked()
+            stopped, state = self.queries_locked([question_id] if question else []), self.snapshot_locked()
+        self.stop_queries(stopped)
+        return state
+
+    def queries_locked(self, questions):
+        return [self.queries[key] for key in questions if key in self.queries]
+
+    def stop_queries(self, queries):
+        """Nobody will read their answers. Outside the lock: on Windows, stopping an agent may take seconds."""
+        for query in queries:
+            query.stop()
 
     def export(self, session_id):
         """Returns the file name and the Markdown summary of a session."""
@@ -385,11 +398,13 @@ class Meeting:
                     question, session, context = self.pending.pop()
                     question.status = 'processing'
                     self.reviewing.add(question.id)
+                    self.queries[question.id] = system.Query()
                     try:
                         threading.Thread(target=self.review, args=(question, session, context),
                                          daemon=True).start()
                     except RuntimeError:  # The system has no room for another thread: this one fails and the rest go on.
                         self.reviewing.discard(question.id)
+                        self.queries.pop(question.id, None)
                         question.status = 'error'
                         self.persist_locked()
 
@@ -456,7 +471,8 @@ class Meeting:
         suggestion = tokens = None
         status, note, error_seen, translation = 'error', '', None, ''
         try:
-            reply = self.agents[context.agent].ask(context, question.text)
+            with self.queries[question.id]:
+                reply = self.agents[context.agent].ask(context, question.text)
             # An agent may return the answer alone, without the token count.
             suggestion, tokens, written = reply if isinstance(reply, Reply) else (reply, None, '')
             if not suggestion and written and context.translates:
@@ -468,6 +484,8 @@ class Meeting:
                 if plain(suggestion['question']) != plain(question.text):
                     suggestion['original'] = question.text
             status = 'answered' if suggestion else 'no_answer'
+        except system.Stopped:
+            pass  # Its question was deleted.
         except Exception as error:  # An unexpected one leaves this question in error, like any other failure.
             error_seen = error
             status = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'error'
@@ -486,6 +504,7 @@ class Meeting:
         finally:
             with self.lock:
                 self.reviewing.discard(question.id)
+                self.queries.pop(question.id, None)
                 session.spend(tokens)
                 if question.id in session.questions:
                     question.origin, question.checked = context.public(), time.time()
