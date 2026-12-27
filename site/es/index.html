@@ -13,10 +13,10 @@
   <meta property="og:title" content="Meet in Tune · Las preguntas de la reunión, respondidas desde tu código">
   <meta property="og:description" content="Local, de código abierto y de solo lectura. El audio se queda en tu equipo; al agente de código que ya usas solo le llega cada pregunta.">
   <meta property="og:url" content="https://eduer-jb.github.io/meetintune/es/">
-  <meta property="og:image" content="https://eduer-jb.github.io/meetintune/assets/screenshots/social-card.png">
+  <meta property="og:image" content="https://eduer-jb.github.io/meetintune/assets/screenshots/social-card.es.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="627">
-  <meta property="og:image:alt" content="El panel de Meet in Tune escuchando una reunión, con una pregunta respondida desde el código">
+  <meta property="og:image:alt" content="Meet in Tune. Las preguntas de la reunión, respondidas desde tu código. Al lado, una tarjeta con una pregunta, su respuesta y el archivo y la línea de donde sale.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="alternate" hreflang="en" href="../">
   <link rel="icon" href="../assets/brand/favicon.ico" sizes="32x32">
@@ -75,16 +75,42 @@
       <div class="shell">
         <h2 class="title">De la pregunta en voz alta a la respuesta con su fuente</h2>
         <p class="intro">Funciona como un panel pequeño en tu navegador, al lado de tu llamada. Eliges una carpeta y un agente una vez por sesión, y el panel hace el resto mientras la reunión sigue.</p>
-        <figure class="shot">
-          <picture>
-            <source media="(max-width: 600px)" srcset="../assets/screenshots/answers.png" width="1612" height="1914">
-            <img src="../assets/screenshots/panel.png" alt="El panel de Meet in Tune escuchando una reunión: las sesiones a la izquierda, la señal de audio en vivo y las últimas respuestas con el archivo y la línea de donde salen" width="2400" height="1600" loading="lazy">
-          </picture>
-        </figure>
+        <div class="tour">
+          <figure class="shot">
+            <div class="tour-canvas">
+              <img src="../assets/screenshots/panel.es.png" alt="El panel de Meet in Tune escuchando una reunión. A la izquierda: las sesiones, de dónde sale la respuesta, la carpeta, el agente y su modelo. A la derecha: la señal de audio y una pregunta respondida con su archivo y línea." width="2928" height="2802" loading="lazy">
+              <span class="tour-frame" aria-hidden="true"></span>
+            </div>
+          </figure>
+          <fieldset class="tour-parts">
+            <legend>Míralo por partes</legend>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="all" checked aria-describedby="tour-all">El panel completo</label>
+              <p id="tour-all">A la izquierda, lo que preparas antes de la reunión. A la derecha, lo que pasa mientras ocurre.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="session" aria-describedby="tour-session">La sesión</label>
+              <p id="tour-session">Una por reunión o proyecto: si las respuestas salen de una carpeta, de la web o de ambas, y de qué carpeta.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="agent" aria-describedby="tour-agent">Agente y modelo</label>
+              <p id="tour-agent">El agente que ya usas y uno de los modelos que tu cuenta tiene en él. Aquí se ven atenuados porque está escuchando: detén la escucha para cambiarlos.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="meeting" aria-describedby="tour-meeting">La reunión</label>
+              <p id="tour-meeting">El audio de la llamada y tu micrófono, transcritos en tu equipo. Lo que no es una pregunta se descarta.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="answers" aria-describedby="tour-answers">Las respuestas</label>
+              <p id="tour-answers">Cada pregunta con una respuesta corta y su fuente. Si no hay evidencia, la tarjeta lo dice.</p>
+            </div>
+            <p class="tour-full"><a href="../assets/screenshots/panel.es.png">Abrir la imagen a tamaño completo</a></p>
+          </fieldset>
+        </div>
         <ol class="steps">
           <li><h3>Escucha</h3><p>El navegador comparte la pestaña de la llamada, o la lee de una entrada de audio, más tu micrófono. Whisper o Parakeet transcriben el audio en tu equipo y el audio se borra.</p></li>
           <li><h3>Detecta</h3><p>Reglas, no un modelo, separan las frases que son preguntas. Todo lo demás se descarta y nunca se guarda.</p></li>
-          <li><h3>Pregunta</h3><p>Cada pregunta es una consulta de solo lectura a tu agente, en la carpeta que elegiste, en la web, o en ambas.</p></li>
+          <li><h3>Pregunta</h3><p>Cada pregunta es una consulta de solo lectura a tu agente, en la carpeta que elegiste, en la web o en ambas: primero la carpeta, y la web solo para lo que ahí no esté.</p></li>
           <li><h3>Responde</h3><p>Una tarjeta muestra una respuesta corta con su fuente: archivo y línea, o página web. Si no hay evidencia, lo dice. Cópiala, o abre el agente con tu propia configuración para seguir.</p></li>
         </ol>
       </div>
@@ -122,21 +148,29 @@
       <div class="shell">
         <h2 class="title">Funciona con el agente que ya tienes</h2>
         <p class="intro">Meet in Tune no trae un modelo propio. Usa el agente de línea de comandos que ya tienes instalado y con sesión iniciada, con tu plan, y esto es lo que mantiene a cada uno en solo lectura.</p>
-        <dl class="agents">
-          <dt>Claude Code</dt><dd>Solo las herramientas Read, Glob y Grep.</dd>
-          <dt>Codex</dt><dd>Su sandbox de solo lectura, más un perfil que niega tu carpeta personal salvo la carpeta de contexto.</dd>
-          <dt>Antigravity</dt><dd>Reglas en cada consulta que niegan escribir, ejecutar comandos y MCP; solo busca en la web si la sesión lo pide.</dd>
-          <dt>Copilot</dt><dd>Reglas que niegan la terminal, la escritura, la memoria y la web.</dd>
-          <dt>OpenCode</dt><dd>Una configuración temporal que niega editar, ejecutar y leer fuera de la carpeta; solo busca en la web si la sesión lo pide.</dd>
-        </dl>
-        <p class="note">Probado con Claude Code 2.1, Codex CLI 0.177, Copilot CLI 1.0, OpenCode 2.5 y Antigravity CLI 1.5.</p>
+        <div class="agents-row">
+          <div>
+            <dl class="agents">
+              <dt>Claude Code</dt><dd>Solo las herramientas Read, Glob y Grep.</dd>
+              <dt>Codex</dt><dd>Su sandbox de solo lectura, más un perfil que niega tu carpeta personal salvo la carpeta de contexto.</dd>
+              <dt>Antigravity</dt><dd>Reglas en cada consulta que niegan escribir, ejecutar comandos y MCP; solo busca en la web si la sesión lo pide.</dd>
+              <dt>Copilot</dt><dd>Reglas que niegan la terminal, la escritura, la memoria y la web.</dd>
+              <dt>OpenCode</dt><dd>Una configuración temporal que niega editar, ejecutar y leer fuera de la carpeta; solo busca en la web si la sesión lo pide.</dd>
+            </dl>
+            <p class="note">Probado con Claude Code 2.1, Codex CLI 0.177, Copilot CLI 1.0, OpenCode 2.5 y Antigravity CLI 1.5.</p>
+          </div>
+          <figure class="models">
+            <div class="shot"><img src="../assets/screenshots/model.es.png" alt="Los cinco agentes con Claude Code elegido y, debajo, la lista Modelo abierta con un modelo seleccionado." width="828" height="1533" loading="lazy"></div>
+            <figcaption class="caption">La lista la da el agente con los modelos de tu cuenta, así que la tuya puede ser distinta. Si no eliges, responde el predeterminado.</figcaption>
+          </figure>
+        </div>
         <div class="languages">
           <div>
             <h3>Español e inglés</h3>
             <p>El idioma de la reunión y el de las respuestas se eligen por separado: sigue una reunión en español y lee las respuestas en inglés, o al revés. La tarjeta conserva la pregunta tal como se escuchó.</p>
           </div>
           <figure class="shot">
-            <img src="../assets/screenshots/reply-language.png" alt="Dos preguntas de una reunión en español, respondidas en inglés con la pregunta original debajo de cada una" width="1612" height="1150" loading="lazy">
+            <img src="../assets/screenshots/reply-language.es.png" alt="Dos preguntas de una reunión en inglés, respondidas en español con la pregunta original debajo de cada una" width="1260" height="1136" loading="lazy">
           </figure>
         </div>
       </div>

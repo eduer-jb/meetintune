@@ -13,20 +13,20 @@
 
 # Meet in Tune
 
-Panel local que escucha una reunión, detecta las preguntas y las responde en segundos con el agente que ya usas: Claude Code, Codex, Antigravity, Copilot u OpenCode. La respuesta sale de la carpeta de tu proyecto, de la web o de ambas, y siempre cita su fuente.
+Panel local que escucha una reunión, detecta las preguntas y las responde en segundos con el agente que ya usas: Claude Code, Codex, Antigravity, Copilot u OpenCode. La respuesta sale de la carpeta de tu proyecto, de la web o de ambas, y cada respuesta cita su fuente.
 
-<p align="center"><img src="docs/screenshots/panel.png" alt="El panel de Meet in Tune con una sesión, sus fuentes, el agente elegido y las respuestas" width="900"></p>
+<p align="center"><img src="docs/screenshots/panel.es.png" alt="El panel de Meet in Tune escuchando una reunión. A la izquierda: las sesiones, de dónde sale la respuesta, la carpeta, el agente y su modelo. A la derecha: la señal de audio y una pregunta respondida con su archivo y línea." width="760"><br><sub>A la izquierda, lo que preparas: sesión, fuentes, carpeta, agente y modelo. A la derecha, la reunión que se escucha y las respuestas. Los ajustes se atenúan mientras escucha.</sub></p>
 
 - **El audio no sale de tu equipo.** Se transcribe en local con Whisper o Parakeet; al agente solo llega el texto de la pregunta.
 - **Los agentes solo leen.** Cada consulta corre en el modo de solo lectura del agente: no puede escribir ni cambiar nada. Hasta dónde puede leer cada agente, y qué puede hacer todavía cada uno, está en [SECURITY.md](SECURITY.md).
 - **Español e inglés.** El idioma de la reunión se elige por sesión, o se detecta solo; el de las respuestas se elige aparte.
 - **Sin paquetes de Python que instalar.** Aparte de tu agente y un motor de transcripción, es Python de la biblioteca estándar y HTML, CSS y JavaScript sin compilar.
 
-<p align="center"><img src="docs/screenshots/answers.png" alt="Cuatro preguntas detectadas: tres con su respuesta, la fuente citada y los botones Profundizar y Copiar respuesta, y una sin evidencia" width="700"></p>
+<p align="center"><img src="docs/screenshots/answers.es.png" alt="Tres preguntas: una respondida con archivo y línea, una marcada Sin evidencia con los botones Consultar y Profundizar, y una respondida con una página web." width="630"><br><sub>Una respondida desde el código, una sin evidencia que puedes volver a consultar y una respondida desde la web.</sub></p>
 
 Una reunión en inglés se puede leer en español, o al revés: la tarjeta muestra la pregunta traducida y, debajo, la original tal como se oyó.
 
-<p align="center"><img src="docs/screenshots/reply-language.png" alt="Dos preguntas de una reunión en español, respondidas en inglés con la pregunta original debajo" width="700"></p>
+<p align="center"><img src="docs/screenshots/reply-language.es.png" alt="Dos preguntas de una reunión en inglés, respondidas en español con la pregunta original debajo de cada una" width="630"></p>
 
 
 ## Qué sale de tu equipo
@@ -102,6 +102,8 @@ Una sesión reúne un nombre, una carpeta de contexto, el agente que responde y 
 4. En **De dónde sale la respuesta** elige **Solo carpeta** (por defecto: nada se busca en internet), **Carpeta y web** (el agente responde con la carpeta y busca en la web lo que ahí no esté) o **Solo web** (sin carpeta: responde con búsquedas y cita la página). Con la web activa, la pregunta oída sale a internet a través del buscador del agente. Claude Code, Codex, Antigravity y OpenCode pueden buscar en la web desde el panel; con Copilot la opción queda apagada. OpenCode busca a través de otra empresa: Exa, salvo que tu configuración de OpenCode indique otra.
 5. **Permisos de la sesión** (apagados por defecto): **Archivos de secretos** deja al agente leer `.env`, llaves y credenciales y muestra la respuesta sin tachar; **Enlaces que salen de la carpeta** deja que OpenCode siga enlaces simbólicos hacia fuera; **Hooks y servidores MCP** deja que Copilot y Antigravity carguen los que trae la carpeta, y que OpenCode use tus propios servidores MCP y plugins; **Carpeta amplia** permite usar tu carpeta personal completa o el disco. Si una consulta necesita uno, el panel te dice cuál activar.
 6. En **Idioma de la reunión** elige **Español**, **English** o **Automático**. El idioma fija cómo transcribe Whisper y qué reglas detectan las preguntas. En **Idioma de las respuestas** eliges **Igual** (el de la reunión), **Español** o **English**: así puedes leer en español una reunión en inglés, o al revés. Cuando difieren, la tarjeta muestra la pregunta traducida y, debajo, la original tal como se oyó; vale para las preguntas nuevas, lo ya respondido no cambia. Automático reconoce el idioma de cada frase, pero falla más con frases cortas o que mezclan idiomas: si la reunión es en un solo idioma, elígelo.
+
+<p align="center"><img src="docs/screenshots/model.es.png" alt="Los cinco agentes con Claude Code elegido y, debajo, la lista Modelo abierta con un modelo seleccionado." width="276"><br><sub>La lista la da el agente con los modelos de tu cuenta, así que la tuya puede ser distinta. Si no eliges, responde el predeterminado.</sub></p>
 
 Esos dos idiomas son aparte del idioma del panel, que es el de sus propios textos: el panel se abre en el idioma del navegador (español si el navegador está en español, inglés si no) e **Idioma del panel**, en el pie, lo cambia. Los mensajes de la terminal siguen el idioma del sistema.
 

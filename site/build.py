@@ -13,7 +13,8 @@ PAGES = ('index.html', 'es/index.html', 'site.css')
 ASSETS = {
     'fonts': (ROOT / 'meetintune/panel/fonts', ('RedHatDisplay.ttf', 'RedHatText.ttf', 'RedHatMono.ttf', 'OFL.txt')),
     'brand': (ROOT / 'meetintune/panel/brand', ('icon.svg', 'logo-on-dark.svg', 'favicon.ico', 'apple-touch-icon.png')),
-    'screenshots': (ROOT / 'docs/screenshots', ('panel.png', 'answers.png', 'reply-language.png', 'social-card.png')),
+    'screenshots': (ROOT / 'docs/screenshots', tuple(
+        f'{name}{language}.png' for name in ('panel', 'model', 'reply-language', 'social-card') for language in ('', '.es'))),
 }
 
 
