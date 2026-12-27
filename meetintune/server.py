@@ -22,6 +22,7 @@ ASSETS = {'/': ('index.html', 'text/html'), '/panel.css': ('panel.css', 'text/cs
           '/panel.js': ('panel.js', 'text/javascript'), '/history.js': ('history.js', 'text/javascript'),
           '/microphone.js': ('microphone.js', 'text/javascript'),
           '/microphone-worklet.js': ('microphone-worklet.js', 'text/javascript'),
+          '/choices.js': ('choices.js', 'text/javascript'),
           '/i18n.js': ('i18n.js', 'text/javascript'), '/locales/es.json': ('locales/es.json', 'application/json'),
           # Brand and fonts are served by the panel itself: the CSP policy admits no third-party resources.
           '/brand/logo-on-dark.svg': ('brand/logo-on-dark.svg', 'image/svg+xml'),
@@ -225,6 +226,8 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                     if values.get('action') != 'detect':
                         raise ValueError(t('Invalid request.'))
                     self.json_reply(meeting.detect_agents())
+                elif self.path == '/api/models':
+                    self.json_reply(meeting.models_of(values.get('agent')))
                 elif self.path == '/api/folder':
                     self.json_reply({'workspace': choose_folder()})
                 elif self.path == '/api/listen':
@@ -258,7 +261,8 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             if action == 'context':
                 return meeting.save_context(values.get('workspace'), values.get('agent'), values.get('session'),
                                             values.get('vocabulary'), values.get('language'),
-                                            values.get('sources'), values.get('allow'), values.get('reply'))
+                                            values.get('sources'), values.get('allow'), values.get('reply'),
+                                            values.get('model'))
             raise ValueError(t('Invalid request.'))
 
         def transcribe_audio(self, count):

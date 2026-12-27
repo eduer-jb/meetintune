@@ -104,7 +104,8 @@ class Session:
             self.context = Context.from_values(saved.get('workspace'), saved.get('session') or None,
                                                saved.get('project'), saved.get('agent'), saved.get('vocabulary'),
                                                saved.get('language'), saved.get('sources'),
-                                               allow=saved.get('allow'), reply=saved.get('reply'))
+                                               allow=saved.get('allow'), reply=saved.get('reply'),
+                                               model=saved.get('model'))
         except (OSError, ValueError):
             return  # The session keeps its history and what was saved.
         self.missing = None

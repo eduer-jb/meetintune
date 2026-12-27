@@ -4,6 +4,11 @@ const graph = canvas.getContext('2d');
 const sessionList = $('session-list');
 const workspace = $('workspace');
 const session = $('session');
+const agentModel = $('agent-model');
+const modelChoices = new ChoiceList(agentModel, $('agent-model-list'), (model) => {
+  wantedModel = model;
+  render();
+});
 const agentOptions = Array.from(document.querySelectorAll('input[name="agent"]'));
 const languageOptions = Array.from(document.querySelectorAll('input[name="language"]'));
 const replyOptions = Array.from(document.querySelectorAll('input[name="reply"]'));
@@ -31,6 +36,12 @@ let lastForm = '';
 let wantedSources = 'folder';
 let formAgent = 'claude';
 const linkedByAgent = {};
+const modelByAgent = {};
+// The models of the account in each agent, as its own program gives them.
+const modelLists = {};
+const loadingModels = new Set();
+// The saved model or the one chosen in the list; empty, the default.
+let wantedModel = '';
 let engineNote = null;
 let lastSessions = '';
 let rowMode = null;
@@ -215,12 +226,14 @@ function renderSessions(locked, listening) {
   if (formKey !== lastForm) {
     workspace.value = state.context?.workspace || '';
     session.value = state.context?.session || '';
+    wantedModel = state.context?.model || '';
     $('vocabulary').value = state.context?.vocabulary || '';
     // Without a saved context, the first installed agent: a missing one could not be saved.
     const agent = state.context?.agent || agentOptions.find((option) => option.value in (state.agents || {}))?.value || 'claude';
     formAgent = agent;
     wantedSources = state.context?.sources || 'folder';
     for (const key of Object.keys(linkedByAgent)) delete linkedByAgent[key];
+    for (const key of Object.keys(modelByAgent)) delete modelByAgent[key];
     for (const option of agentOptions) option.checked = option.value === agent;
     for (const option of languageOptions) option.checked = option.value === (state.context?.language || 'es');
     for (const option of replyOptions) option.checked = option.value === (state.context?.reply || 'same');
@@ -228,11 +241,12 @@ function renderSessions(locked, listening) {
     for (const option of allowOptions) option.checked = (state.context?.allow || []).includes(option.value);
     lastForm = formKey;
   }
-  for (const control of [workspace, session, $('vocabulary'), $('save-context'), $('new-session')]) control.disabled = locked;
+  for (const control of [workspace, session, agentModel, $('vocabulary'), $('save-context'), $('new-session')]) control.disabled = locked;
   for (const option of agentOptions) option.disabled = locked || !(option.value in (state.agents || {}));
   for (const option of languageOptions) option.disabled = locked;
   for (const option of replyOptions) option.disabled = locked;
   for (const option of allowOptions) option.disabled = locked;
+  renderModels();
   // A missing agent shows how to install it; once detected, the guide goes away and its option turns on.
   for (const setup of agentSetups) setup.hidden = !connected || setup.dataset.agent in (state.agents || {});
   // The web is only offered with an agent that can search without opening the rest of its permissions.
@@ -253,6 +267,53 @@ function renderSessions(locked, listening) {
   session.placeholder = onlyWeb ? t('Needs a context folder')
     : unlinked ? t('Not available in {agent}', { agent: agentNames[selectedAgent()] })
       : t('Name or ID in {agent}', { agent: agentNames[selectedAgent()] });
+}
+
+// OpenCode has more models when the session lets it use the plugins of the person.
+function listKey(agent) {
+  return agent === 'opencode' && (state.context?.allow || []).includes('extensions') ? `${agent}+` : agent;
+}
+
+// The previous list stays in sight while the new one arrives.
+async function loadModels(agent) {
+  const key = listKey(agent);
+  if (loadingModels.has(key)) return;
+  loadingModels.add(key);
+  let list = { models: [], listed: false };
+  try {
+    list = await api('/api/models', { agent });
+  } catch {
+    // The hint says the list did not arrive.
+  }
+  loadingModels.delete(key);
+  modelLists[key] = list;
+  render();
+}
+
+function renderModels() {
+  const agent = selectedAgent();
+  const installed = agent in (state.agents || {});
+  const list = modelLists[listKey(agent)];
+  if (connected && installed && !list) loadModels(agent);
+  const models = list?.models || [];
+  const given = state.models?.[agent];
+  const known = models.some(({ id }) => id === wantedModel);
+  const saved = state.context?.agent === agent ? state.context.model : '';
+  const unlisted = [...new Set([saved, wantedModel])].filter((model) => model && !models.some(({ id }) => id === model));
+  if (!installed) agentModel.disabled = true;
+  modelChoices.update([
+    // Without a choice, the model given in the terminal counts and, without one, the default of the agent.
+    { value: '', text: given ? t('{model} (from the terminal)', { model: given }) : t('Default') },
+    // The saved model stays in sight, also after choosing another one, even if the account no longer lists it.
+    ...unlisted.map((id) => ({ value: id, text: id })),
+    ...models.filter(({ more }) => !more).map(({ id, name }) => ({ value: id, text: name })),
+    ...models.filter(({ more }) => more).map(({ id, name }) => ({ value: id, text: name, group: t('More models') }))
+  ], wantedModel);
+  const place = { agent: agentNames[agent] };
+  $('agent-model-hint').toggleAttribute('data-warning', Boolean(connected && installed && list?.listed && wantedModel && !known));
+  write('agent-model-hint', !connected || !installed ? '' : !list ? t('Looking for the models of your account in {agent}…', place)
+    : !list.listed ? t('{agent} did not give the models of your account. Its default still works.', place)
+      : wantedModel && !known ? t('This model is not among those of your account in {agent}.', place) : '');
 }
 
 // One option per transcription engine. A missing one stays off and its download guide appears below.
@@ -536,7 +597,7 @@ function openLocalPanel() {
 function formContext() {
   const web = selectedSources() === 'web';
   return {
-    action: 'context', sources: selectedSources(), agent: selectedAgent(),
+    action: 'context', sources: selectedSources(), agent: selectedAgent(), model: wantedModel,
     workspace: web ? '' : workspace.value.trim(), session: web ? '' : session.value.trim(),
     vocabulary: $('vocabulary').value.trim(),
     language: languageOptions.find((option) => option.checked)?.value || 'es',
@@ -550,7 +611,7 @@ async function saveFormIfChanged() {
   const form = formContext();
   if (!(form.workspace || form.sources === 'web') || !(form.agent in (state.agents || {}))) return;
   const saved = state.context;
-  const same = saved && ['sources', 'agent', 'workspace', 'session', 'vocabulary', 'language', 'reply']
+  const same = saved && ['sources', 'agent', 'model', 'workspace', 'session', 'vocabulary', 'language', 'reply']
     .every((key) => (saved[key] || '') === form[key]) && (saved.allow || []).join() === form.allow.join();
   if (same) return;
   state = await api('/api/sessions', form);
@@ -661,13 +722,21 @@ for (const setup of document.querySelectorAll('.setup')) {
   });
 }
 // Back from Terminal, the panel checks on its own whether the agent is now installed.
-window.addEventListener('focus', () => detectAgents(false));
+window.addEventListener('focus', () => {
+  detectAgents(false);
+  // The person may come back from signing in or from changing the account: the server gives the list again.
+  if (connected && state.state === 'idle' && selectedAgent() in (state.agents || {})) loadModels(selectedAgent());
+});
 for (const option of agentOptions) {
   option.addEventListener('change', () => {
-    // Each agent has its own conversations: the one typed is kept in case that agent is selected again.
+    // Each agent has its own conversations and models: what was typed is kept in case that agent is selected again.
     linkedByAgent[formAgent] = session.value;
+    modelByAgent[formAgent] = wantedModel;
     formAgent = option.value;
     session.value = linkedByAgent[formAgent] ?? (state.context?.agent === formAgent ? state.context.session || '' : '');
+    wantedModel = modelByAgent[formAgent] ?? (state.context?.agent === formAgent ? state.context.model || '' : '');
+    // A list that failed is asked for again on coming back to its agent.
+    if (modelLists[listKey(formAgent)]?.listed === false) delete modelLists[listKey(formAgent)];
     render();
   });
 }

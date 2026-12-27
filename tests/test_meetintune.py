@@ -24,6 +24,7 @@ from meetintune.export import code, filename, markdown, without_images
 from meetintune.followup import launch, opening_message
 from meetintune import i18n
 from meetintune.meeting import Meeting
+from meetintune.models import FAILURE_LASTS, LIST_LASTS, Catalog, option
 from meetintune.opencode import OpenCode, environment, prepare, read_only
 from meetintune.parakeet import FILES, Parakeet
 from meetintune.questions import QuestionFragments, extract_questions, lacks_a_subject
@@ -638,6 +639,152 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual((saved['context']['agent'], saved['unlinked']), ('antigravity', ['antigravity']))
         self.assertEqual(Antigravity('agy', 'gemini').interactive(Context.from_values(self.root)),
                          ['agy', '--model', 'gemini', '--prompt-interactive'])
+
+    def test_the_model_of_the_session_goes_before_the_one_of_the_terminal(self):
+        class Stop(Exception):
+            pass
+
+        for key, adapter, flag in (('claude', Claude, '--model'), ('codex', Codex, '-m'), ('antigravity', Antigravity, '--model'),
+                                   ('copilot', Copilot, '--model'), ('opencode', OpenCode, '--model')):
+            for own, given, expected in (('own/m', 'terminal', 'own/m'), ('', 'terminal', 'terminal'), ('', None, None)):
+                with self.subTest(agent=key, own=own, given=given):
+                    context = Context.from_values(self.root, agent=key, model=own)
+                    agent = adapter(key, given)
+                    with patch(f'meetintune.{key}.run_agent', side_effect=Stop) as run, self.assertRaises(Stop):
+                        agent.ask(context, '¿A qué hora corre?')
+                    for command in (run.call_args.args[0], agent.interactive(context)):
+                        used = command[command.index(flag) + 1] if flag in command else None
+                        self.assertEqual(used, expected)
+                    self.assertEqual(agent.model, given)
+
+    def test_keeps_the_model_of_the_session_and_refuses_one_that_passes_for_an_option(self):
+        meeting = Meeting({'claude': Claude('claude', 'sonnet')})
+        self.addCleanup(meeting.close)
+        saved = meeting.save_context(str(self.root), 'claude', model='  opus ')
+        self.assertEqual((saved['context']['model'], saved['models']), ('opus', {'claude': 'sonnet'}))
+        self.assertEqual(Session.from_stored(meeting.session.stored()).context.model, 'opus')
+        for wrong in ('--settings', ' -x', 'a\nb', 'a\0b', 'm' * 201, 7, ['opus']):
+            with self.subTest(model=wrong), self.assertRaisesRegex(ValueError, 'name of the model'):
+                meeting.save_context(str(self.root), 'claude', model=wrong)
+        self.assertEqual(meeting.context.model, 'opus')
+        # A session saved before the model existed opens with the default.
+        old = meeting.session.stored()
+        del old['context']['model']
+        self.assertEqual(Session.from_stored(old).context.model, '')
+
+    def test_lists_the_models_of_the_account_in_each_agent(self):
+        def given(key, output, code=0, home=None):
+            reply = subprocess.CompletedProcess([], code, output, '')
+            with patch(f'meetintune.{key}.run_agent', return_value=reply) as run, \
+                    patch.dict('os.environ', {'CODEX_HOME': str(home or self.root), 'COPILOT_HOME': str(self.root)}):
+                return Catalog().read(key, agents[key]), run
+
+        agents = {'claude': Claude('claude'), 'codex': Codex('codex'), 'antigravity': Antigravity('agy'),
+                  'copilot': Copilot('copilot'), 'opencode': OpenCode('opencode')}
+        names = lambda result: [(model['id'], model['name'], model['more']) for model in result['models']]
+        claude = json.dumps({'type': 'control_response', 'response': {'response': {'models': [
+            {'value': 'default', 'displayName': 'Default'}, {'value': 'opus', 'displayName': 'Opus'},
+            {'value': 'claude-old', 'displayName': 'Old', 'overflow': True}]}}})
+        result, run = given('claude', '{"type": "system"}\n' + claude)
+        self.assertEqual((names(result), result['listed']), ([('opus', 'Opus', False), ('claude-old', 'Old', True)], True))
+        self.assertEqual(json.loads(run.call_args.kwargs['given'])['request'], {'subtype': 'initialize'})
+
+        catalog = {'models': [{'slug': 'b', 'display_name': 'B', 'visibility': 'list', 'priority': 2},
+                              {'slug': 'a', 'display_name': 'A', 'visibility': 'list', 'priority': 1},
+                              {'slug': 'own', 'visibility': 'hide'}]}
+        (self.root / 'models_cache.json').write_text(json.dumps(catalog))
+        self.assertEqual(names(given('codex', json.dumps(catalog))[0]), [('a', 'A', False), ('b', 'B', False)])
+        # Without a connection Codex gives the models of the program: they are not those of the account.
+        program = {'models': [*catalog['models'], {'slug': 'c', 'visibility': 'list'}]}
+        for home, output in ((self.root, program), (self.root / 'none', catalog)):
+            result = given('codex', json.dumps(output), home=home)[0]
+            self.assertEqual((result['models'], result['listed']), ([], False))
+
+        self.assertEqual(names(given('antigravity', 'gem-high\tGem (High)\nPlease sign in\n')[0]),
+                         [('gem-high', 'Gem (High)', False)])
+        self.assertEqual(names(given('opencode', 'No providers configured\nown/one\n--bad/x\nown/two\n')[0]),
+                         [('own/one', 'own/one', False), ('own/two', 'own/two', False)])
+
+        models = [{'modelId': 'auto', 'name': 'Auto'}, {'modelId': 'auto', 'name': 'Auto', '_meta': {'copilotEnablement': 'enabled'}},
+                  {'modelId': 'off', 'name': 'Off', '_meta': {'copilotEnablement': 'disabled'}}]
+        answer = {'jsonrpc': '2.0', 'id': 2, 'result': {'models': {'availableModels': models}}}
+        result, run = given('copilot', '{"id": 1, "result": {}}\n' + json.dumps(answer))
+        self.assertEqual(names(result), [('auto', 'Auto', False)])
+        # In a home of its own: the list leaves no conversation in the one of the person.
+        self.assertNotEqual(run.call_args.kwargs['env']['COPILOT_HOME'], str(self.root))
+        for key in agents:
+            for output, code in (('', 1), ('no', 0) if key in ('claude', 'codex', 'copilot') else ('', 0)):
+                with self.subTest(agent=key, output=output):
+                    result = given(key, output, code)[0]
+                    self.assertEqual((result['models'], result['listed']), ([], False))
+
+    def test_reuses_the_list_of_models_and_soon_asks_again_for_a_failed_one(self):
+        class Agent:
+            calls, fail = 0, False
+
+            def models(self, extensions=False):
+                self.calls += 1
+                if self.fail:
+                    raise subprocess.TimeoutExpired('agent', 15)
+                return [option('m')]
+
+        catalog, agent, now = Catalog(), Agent(), [100.0]
+        with patch('meetintune.models.time.monotonic', side_effect=lambda: now[0]):
+            catalog.read('a', agent)
+            self.assertEqual((catalog.read('a', agent)['listed'], agent.calls), (True, 1))
+            agent.fail, now[0] = True, 100 + LIST_LASTS
+            self.assertEqual((catalog.read('a', agent)['listed'], agent.calls), (False, 2))
+            agent.fail, now[0] = False, now[0] + FAILURE_LASTS
+            self.assertEqual((catalog.read('a', agent)['listed'], agent.calls), (True, 3))
+        meeting = Meeting({'opencode': OpenCode('opencode'), 'claude': Claude('claude')})
+        self.addCleanup(meeting.close)
+        # The plugins of the person may bring models: they only count with the permission of the session.
+        for allow in ([], ['extensions']):
+            meeting.save_context(str(self.root), 'opencode', allow=allow)
+            with patch('meetintune.opencode.prepare') as prepared, \
+                    patch('meetintune.opencode.run_agent', return_value=subprocess.CompletedProcess([], 0, 'a/b\n', '')):
+                self.assertTrue(meeting.models_of('opencode')['listed'])
+            self.assertEqual(prepared.call_args.kwargs['extensions'], bool(allow))
+        for unknown in ('codex', None, ['claude']):
+            with self.assertRaisesRegex(ValueError, 'not installed'):
+                meeting.models_of(unknown)
+
+    def test_copilot_lists_its_models_where_links_cannot_be_created_and_with_a_relative_home(self):
+        (self.root / 'account').mkdir()
+        (self.root / 'account/config.json').write_text('{"login": "x"}')
+
+        def run(command, **options):
+            self.assertEqual((Path(options['env']['COPILOT_HOME']) / 'config.json').read_text(), '{"login": "x"}')
+            answer = {'id': 2, 'result': {'models': {'availableModels': [{'modelId': 'gpt'}]}}}
+            return subprocess.CompletedProcess(command, 0, json.dumps(answer), '')
+
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(self.root)
+        with patch('meetintune.copilot.run_agent', side_effect=run), patch.dict('os.environ', {'COPILOT_HOME': 'account'}):
+            self.assertEqual([model['id'] for model in Copilot('copilot').models()], ['gpt'])
+            with patch.object(Path, 'symlink_to', side_effect=OSError(1314, 'privilege not held')):
+                self.assertEqual([model['id'] for model in Copilot('copilot').models()], ['gpt'])
+
+    def test_reuses_an_answer_saved_before_the_model_could_be_chosen(self):
+        meeting = Meeting({'claude': Claude('claude')})
+        self.addCleanup(meeting.close)
+        meeting.save_context(str(self.root), 'claude')
+        origin = {key: value for key, value in meeting.context.public().items() if key != 'model'}
+        suggestion = {'question': '¿A qué hora corre el cierre?', 'answer': 'A las 06:00.', 'source': 'jobs.py', 'excerpt': ''}
+        meeting.questions[1] = Question(1, suggestion['question'], 1.0, 'answered', suggestion, origin=origin, checked=1.0)
+        meeting.next_question = 2
+        for model, status in (('', 'answered'), ('opus', 'queued')):
+            meeting.save_context(str(self.root), 'claude', model=model)
+            with meeting.lock:
+                meeting.enqueue_locked(suggestion['question'])
+                self.assertEqual(meeting.questions[max(meeting.questions)].status, status)
+                meeting.pending.clear()
+
+    def test_antigravity_says_why_it_refused_a_model(self):
+        refused = subprocess.CompletedProcess([], 1, '', 'Error: unknown model "nope"\n')
+        with patch('meetintune.antigravity.run_agent', return_value=refused), self.assertRaisesRegex(AgentError, 'unknown model "nope"'):
+            Antigravity('agy').ask(Context.from_values(self.root, model='nope'), '¿Y la ruta?')
 
     def test_asks_copilot_read_only_and_reads_its_answer_and_tokens(self):
         output = {'show': True, 'question': '', 'answer': 'Corre a las 06:00.', 'source': 'jobs.py:4', 'excerpt': ''}

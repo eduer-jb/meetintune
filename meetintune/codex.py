@@ -1,10 +1,13 @@
 import json
+import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
 from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, reply_from, request_for, spent
 from .i18n import t
+from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
 
 
@@ -63,6 +66,20 @@ class Codex:
         self.executable = executable
         self.model = model
 
+    def models(self, extensions=False):
+        with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            run = run_agent([self.executable, 'debug', 'models'], stdin=subprocess.DEVNULL, cwd=empty, timeout=LIST_TIMEOUT)
+        given = json.loads('\n'.join(lines_of(run)))['models']
+        # Without a connection Codex gives every model of the program and says nothing: those of the account are the ones
+        # it keeps in its cache.
+        cache = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'models_cache.json'
+        kept = json.loads(cache.read_text(encoding='utf-8'))['models']
+        if {model['slug'] for model in given} != {model['slug'] for model in kept}:
+            raise ValueError('Codex did not give the models of the account')
+        # It also describes the models it keeps for itself: only these are in its own menu.
+        found = [model for model in given if model.get('visibility') == 'list']
+        return [option(model['slug'], model.get('display_name')) for model in sorted(found, key=lambda model: model.get('priority') or 0)]
+
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
         command = [self.executable]
@@ -71,8 +88,9 @@ class Codex:
         # The first message carries text from the meeting: the conversation starts read-only and asks for approval
         # of the rest, even if the settings of the person say otherwise. It can be changed inside it.
         command.extend(['-s', 'read-only', '-a', 'on-request'])
-        if self.model:
-            command.extend(['-m', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['-m', model])
         return command
 
     def ask(self, context, question):
@@ -95,8 +113,9 @@ class Codex:
                             '-c', f'model_reasoning_effort="{self.effort}"',
                             '-c', f'web_search="{WEB_SEARCH.get(context.sources, "disabled")}"',
                             '--output-schema', str(schema), '-o', str(answer)])
-            if self.model:
-                command.extend(['-m', self.model])
+            model = context.model or self.model
+            if model:
+                command.extend(['-m', model])
             tools = OUTSIDE_TOOLS + (LOCAL_TOOLS if context.sources == 'web' else ())
             instructions = instructions_for(context) + ('' if context.sources == 'web' else f'\n{SEARCH_FIRST}')
             while True:
@@ -115,7 +134,7 @@ class Codex:
                 return reply_from(json.loads(answer.read_text()), question, tokens)
             except (OSError, KeyError, TypeError, AttributeError, ValueError) as error:
                 raise AgentError(t('Codex did not answer correctly (code {code}, {error}). '
-                                   'Check its login and the selected context.',
+                                   'Check its login, the model and the selected context.',
                                    code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
 
 

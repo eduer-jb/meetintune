@@ -10,6 +10,7 @@
   <script src="i18n.js" defer></script>
   <script src="microphone.js" defer></script>
   <script src="history.js" defer></script>
+  <script src="choices.js" defer></script>
   <script src="panel.js" defer></script>
 </head>
 <body>
@@ -50,6 +51,15 @@
               <label><input type="radio" name="agent" value="antigravity" disabled><span>Antigravity</span></label>
               <label><input type="radio" name="agent" value="copilot" disabled><span>Copilot</span></label>
               <label><input type="radio" name="agent" value="opencode" disabled><span>OpenCode</span></label>
+            </div>
+            <div class="field">
+              <label for="agent-model" id="agent-model-label" data-i18n>Model</label>
+              <div class="choices">
+                <button type="button" id="agent-model" class="choices-button" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+                  aria-controls="agent-model-list" aria-labelledby="agent-model-label" aria-describedby="agent-model-hint" disabled></button>
+                <div class="choices-list" id="agent-model-list" role="listbox" aria-labelledby="agent-model-label" hidden></div>
+              </div>
+              <p class="hint" id="agent-model-hint" role="status"></p>
             </div>
             <details class="setup" data-agent="claude" hidden>
               <summary><span data-i18n>Claude Code is not installed.</span> <span data-i18n>How to set it up</span></summary>

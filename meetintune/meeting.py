@@ -9,6 +9,7 @@ from .answer import NeedsPermission, Reply, cleaned, redact, shown
 from .context import Context
 from .export import filename, markdown
 from .i18n import N_, t
+from .models import Catalog
 from .questions import QuestionFragments, extract_questions, lacks_a_subject
 from .whisper import plain
 from .sessions import Question, Session, clean_name
@@ -35,6 +36,7 @@ class Meeting:
                  auto_capture=False, detect=None):
         self.agents = agents or {}
         self.detect = detect
+        self.catalog = Catalog()
         self.sessions = {session.id: session for session in sessions}
         if not self.sessions:
             session = Session.new(t('Session {number}', number=1))
@@ -88,6 +90,7 @@ class Meeting:
                 'session': self.session.id, 'name': self.session.name,
                 'sessions': [session.summary() for session in self.sessions.values()],
                 'agents': {key: agent.name for key, agent in self.agents.items()},
+                'models': {key: getattr(agent, 'model', None) or '' for key, agent in self.agents.items()},
                 'unlinked': [key for key, agent in self.agents.items() if not getattr(agent, 'links', True)],
                 'web': [key for key, agent in self.agents.items() if getattr(agent, 'web', False)],
                 'system': system.NAME, 'arch': system.ARCH,
@@ -104,6 +107,13 @@ class Meeting:
             # An agent already detected is kept: it may have a query in progress.
             self.agents = {**found, **self.agents}
         return self.snapshot()
+
+    def models_of(self, key):
+        """The models of an agent. Outside the lock: an agent may take seconds to give them."""
+        agent, context = self.agents.get(key) if isinstance(key, str) else None, self.context
+        if agent is None:
+            raise ValueError(t('That agent is not installed on this computer.'))
+        return self.catalog.read(key, agent, bool(context) and 'extensions' in context.allow)
 
     def create_session(self, name=None):
         with self.lock:
@@ -135,11 +145,11 @@ class Meeting:
             return self.snapshot_locked()
 
     def save_context(self, workspace, agent=None, agent_session=None, vocabulary=None, language=None, sources=None,
-                     allow=None, reply=None):
+                     allow=None, reply=None, model=None):
         with self.lock:
             self.require_idle_locked()
             context = Context.from_values(workspace, agent_session, agent=agent, vocabulary=vocabulary,
-                                          language=language, sources=sources, allow=allow, reply=reply)
+                                          language=language, sources=sources, allow=allow, reply=reply, model=model)
             if context.agent not in self.agents:
                 raise ValueError(t('That agent is not installed on this computer.'))
             agent = self.agents[context.agent]
@@ -369,7 +379,9 @@ class Meeting:
         # A "no evidence" counts too, but only for a few minutes: the answer may show up later.
         # The time runs from the real query, not from the last time the question was repeated.
         origin = self.context.public() if self.context else None
-        known = next((earlier for earlier in reversed(same) if origin and earlier.origin == origin
+        known = next((earlier for earlier in reversed(same) if origin and earlier.origin
+                      # An answer from before the model could be chosen came from the default one.
+                      and {'model': '', **earlier.origin} == origin
                       and (earlier.status == 'answered' or earlier.status == 'no_answer'
                            and question.captured_at - (earlier.checked or 0) < NO_ANSWER_LASTS)), None)
         if known:

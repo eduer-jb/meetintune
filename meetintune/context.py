@@ -14,6 +14,7 @@ from .system import SUPPORT, choose_folder  # noqa: F401 (the server imports it 
 AGENTS = ('claude', 'codex', 'antigravity', 'copilot', 'opencode')
 MAX_VOCABULARY = 400
 MAX_PROJECTS = 30
+MAX_MODEL = 200
 # Meeting language: it sets the transcription, the question detector and the language of the answer.
 LANGUAGES = ('es', 'en', 'auto')
 # Where the agent gets the answer from: the folder only, the folder and web searches, or the web only.
@@ -164,10 +165,12 @@ class Context:
     sources: str = 'folder'
     allow: tuple = ()
     reply: str = 'same'
+    # Model of the agent; empty, the one given in the terminal or the default of the agent.
+    model: str = ''
 
     @classmethod
     def from_values(cls, workspace, session=None, name=None, agent=None, vocabulary=None, language=None,
-                    sources=None, empty=EMPTY, allow=None, reply=None):
+                    sources=None, empty=EMPTY, allow=None, reply=None, model=None):
         if reply is not None and reply not in REPLIES:
             raise ValueError(t('Choose the reply language: same as the meeting, Spanish or English.'))
         if allow is not None and (not isinstance(allow, (list, tuple)) or any(key not in PERMISSIONS for key in allow)):
@@ -198,6 +201,10 @@ class Context:
                                'in Session permissions.'))
         if session is not None and (not isinstance(session, str) or len(session) > 240 or session.lstrip().startswith('-')):
             raise ValueError(t('Use the name or ID of an agent session.'))
+        # The name goes to the agent as an argument: it cannot pass for an option. Each agent has its own names.
+        model = model.strip() if isinstance(model, str) else model
+        if model and (not isinstance(model, str) or len(model) > MAX_MODEL or model.startswith('-') or not model.isprintable()):
+            raise ValueError(t('Write the name of the model as the agent gives it.'))
         if agent is not None and agent not in AGENTS:
             raise ValueError(t('Choose one of the agents in the panel.'))
         if vocabulary is not None and not isinstance(vocabulary, str):
@@ -207,12 +214,12 @@ class Context:
         session_name = session.strip() if session else ''
         terms = ' '.join((vocabulary or '').split())[:MAX_VOCABULARY]
         return cls(path, session_name or None, name or path.name, agent or AGENTS[0], terms, language or LANGUAGES[0], sources, allow,
-                   reply or REPLIES[0])
+                   reply or REPLIES[0], model or '')
 
     def public(self):
         return {'workspace': '' if self.sources == 'web' else str(self.workspace), 'session': self.session or '',
                 'project': self.name, 'agent': self.agent, 'vocabulary': self.vocabulary, 'language': self.language,
-                'sources': self.sources, 'allow': list(self.allow), 'reply': self.reply}
+                'sources': self.sources, 'allow': list(self.allow), 'reply': self.reply, 'model': self.model}
 
     @property
     def translates(self):
