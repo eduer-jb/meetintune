@@ -28,6 +28,7 @@
           <button type="button" class="button secondary compact" id="new-session" disabled data-i18n>New</button>
         </div>
         <ul class="session-list" id="session-list" aria-labelledby="context-title"></ul>
+        <p id="session-message" class="context-message" role="status"></p>
         <form id="context-form" aria-label="Context of the selected session" data-i18n-attr="aria-label">
           <fieldset class="field sources">
             <legend data-i18n>Where the answer comes from</legend>
@@ -43,6 +44,7 @@
             <input id="workspace" autocomplete="off" placeholder="Folder path" data-i18n-attr="placeholder" disabled>
           </div>
           <button type="button" class="button secondary choose" id="choose-folder" data-i18n>Choose folder</button>
+          <p id="folder-message" class="context-message" role="status"></p>
           <fieldset class="field agent">
             <legend data-i18n>Answering agent</legend>
             <div class="segmented">
@@ -130,6 +132,7 @@
               <p class="setup-actions"><button type="button" class="button secondary" data-detect data-i18n>Check again</button>
                 <a href="https://opencode.ai/docs/" target="_blank" rel="noopener noreferrer" data-i18n>Official guide and plans</a></p>
             </details>
+            <p id="agent-message" class="context-message" role="status"></p>
           </fieldset>
           <fieldset class="field language">
             <legend data-i18n>Meeting language</legend>
@@ -299,7 +302,7 @@
             <h2 id="suggestion-title" data-i18n>Questions and answers</h2>
             <span id="history-status" class="source-tag" role="status"></span>
           </div>
-          <p class="empty" id="empty"></p>
+          <p class="empty" id="empty" tabindex="-1"></p>
           <ol class="history-list" id="history-list" aria-label="Questions, newest first" data-i18n-attr="aria-label"></ol>
           <nav class="pager" id="pager" aria-label="History pages" data-i18n-attr="aria-label" hidden>
             <button type="button" class="button secondary" data-step="-1" data-i18n>Newer</button>
@@ -338,9 +341,10 @@
       <form class="session-edit" data-mode="rename" hidden>
         <input maxlength="80" autocomplete="off" aria-label="Session name" data-i18n-attr="aria-label">
         <button type="submit" class="button secondary compact" data-i18n>Save</button>
+        <p class="session-error" role="alert" hidden></p>
       </form>
       <div class="session-edit" data-mode="delete" hidden>
-        <p></p>
+        <p class="session-question"></p>
         <button type="button" class="button secondary compact" data-confirm data-i18n>Delete</button>
         <button type="button" class="button quiet compact" data-cancel data-i18n>Cancel</button>
       </div>
