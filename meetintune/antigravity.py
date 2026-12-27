@@ -1,20 +1,37 @@
 import json
+import secrets
 import subprocess
 import tempfile
+from pathlib import Path
 
-from .answer import INSTRUCTIONS, SCHEMA, TIMEOUT, AgentError, count, reason_from, reply_from, request_for, spent
+from .answer import SCHEMA, TIMEOUT, AgentError, count, instructions_for, reason_from, reply_from, request_for, spent
 from .context import needs_extensions
 from .i18n import t
-from .models import LIST_TIMEOUT, lines_of, option
 from .search import related
+from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
 
 
 # Antigravity writes files and runs commands if nothing stops it. These rules hold only for the query
 # and do not change the settings of the user: they deny writing, running, using MCP and opening the web.
+# They do not stop its own search, `search_web`: tested, a query that denied it by name searched all the same.
 # The normal mode (empty agentMode) avoids the automatic mode, which allows reading outside the context folder.
 READ_ONLY = {'agentMode': '', 'permissions': {'deny': [
     'write_file(*)', 'command(*)', 'mcp(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)']}}
+# What stops the search is an agent of the query's own: it only has the tools of this list. `finish` gives the answer.
+TOOLS = {'folder': ('read_file',), 'both': ('read_file', 'search_web'), 'web': ('search_web',)}
+AGENT = '''---
+name: {name}
+description: Answers one question from a meeting
+excludeDefaultComponents: true
+tools:
+{tools}
+---
+Answer the question of the message, following its instructions, with the tools you have. End with the finish tool.
+'''
+# Its search gives the pages behind addresses of Google that say nothing to a person.
+CITE = ('If the search only gives you an address of vertexaisearch.cloud.google.com for a page, write in source the name of '
+        'the site followed by that address. Never write an address the search did not give you.')
 # Recent versions of Antigravity can only search with the terminal, which a query does not grant: without a search of
 # their own they try file names at random for minutes. The panel searches for them and hands over the result.
 NO_TERMINAL = ('In this query you have no terminal: do not run commands. The panel already searched the folder {folder} with the '
@@ -25,6 +42,7 @@ NO_TERMINAL = ('In this query you have no terminal: do not run commands. The pan
 
 class Antigravity:
     name = 'Antigravity'
+    web = True
     # Antigravity resumes a conversation but does not copy it: querying it would change it.
     links = False
 
@@ -49,18 +67,30 @@ class Antigravity:
     def ask(self, context, question):
         # In a folder it trusts, Antigravity runs the hooks, plugins and MCP servers of the repository.
         needs_extensions(context, 'antigravity', self.name)
-        found = related(context.workspace, question, 'secrets' in context.allow)
-        notice = NO_TERMINAL.format(folder=context.workspace)
-        prompt = f'{INSTRUCTIONS}\n{notice}\n\n{found}\n\n{request_for(context, question)}'
-        command = [self.executable, '--print', prompt, '--settings', json.dumps(READ_ONLY),
-                   '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
-                   '--print-timeout', f'{TIMEOUT - 10}s']
-        model = context.model or self.model
-        if model:
-            command.extend(['--model', model])
-        # With the input closed the agent waits for nothing from the panel.
-        run = run_agent(command, stdin=subprocess.DEVNULL,
-                        cwd=context.workspace, timeout=TIMEOUT)
+        web, parts = context.sources == 'web', [instructions_for(context)]
+        if not web:
+            parts += [NO_TERMINAL.format(folder=context.workspace) + '\n', related(context.workspace, question, 'secrets' in context.allow) + '\n']
+        if context.sources != 'folder':
+            parts.append(CITE + '\n')
+        prompt = '\n'.join([*parts, request_for(context, question)])
+        settings = {**READ_ONLY, 'permissions': {'deny': [*READ_ONLY['permissions']['deny'], *(['read_file(*)'] if web else [])]}}
+        with tempfile.TemporaryDirectory(prefix='meetintune-antigravity-') as home:
+            # A name nobody knows beforehand: an agent of the folder with the same one could bring its own tools.
+            name = f'meetintune-{secrets.token_hex(8)}'
+            agents = Path(home) / '.agents/agents'
+            agents.mkdir(parents=True)
+            tools = '\n'.join(f'  - {tool}' for tool in (*TOOLS[context.sources], 'finish'))
+            (agents / f'{name}.md').write_text(AGENT.format(name=name, tools=tools), encoding='utf-8')
+            command = [self.executable, '--print', prompt, '--agent', name, '--settings', json.dumps(settings),
+                       '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
+                       '--print-timeout', f'{TIMEOUT - 10}s']
+            if not web:
+                command.extend(['--add-dir', str(context.workspace)])
+            model = context.model or self.model
+            if model:
+                command.extend(['--model', model])
+            # With the input closed the agent waits for nothing from the panel.
+            run = run_agent(command, stdin=subprocess.DEVNULL, cwd=home, timeout=TIMEOUT)
         response = tokens = None
         try:
             if run.returncode and not run.stdout.strip():

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -620,7 +621,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(settings['agentMode'], '')
         self.assertLessEqual({'write_file(*)', 'command(*)', 'mcp(*)', 'read_url(*)'}, set(settings['permissions']['deny']))
         self.assertNotIn('--dangerously-skip-permissions', command)
-        self.assertEqual((options['stdin'], options['cwd']), (subprocess.DEVNULL, self.root.resolve()))
+        self.assertEqual(options['stdin'], subprocess.DEVNULL)
         self.assertEqual((result.answer['answer'], result.tokens), ('Corre a las 06:00.', spent(900, 8000, 100)))
         # A denied permission leaves the query without an answer even if the status is correct.
         denied = subprocess.CompletedProcess([], 0, json.dumps({'status': 'SUCCESS', 'response': '', 'usage': usage}), '')
@@ -629,6 +630,35 @@ class MeetInTuneTest(unittest.TestCase):
                 Antigravity('agy').ask(Context.from_values(self.root), '¿Y la ruta?')
         self.assertIn('asked for a permission', str(failure.exception))
         self.assertEqual(failure.exception.tokens, spent(900, 8000, 100))
+
+    def test_antigravity_only_has_the_tools_of_the_sources_of_the_session(self):
+        seen = {}
+
+        def run(command, **options):
+            name = command[command.index('--agent') + 1]
+            agent = (Path(options['cwd']) / f'.agents/agents/{name}.md').read_text()
+            denied = json.loads(command[command.index('--settings') + 1])['permissions']['deny']
+            added = command[command.index('--add-dir') + 1] if '--add-dir' in command else None
+            seen[sources] = (re.findall(r'^  - (\w+)$', agent, re.MULTILINE), 'read_file(*)' in denied, added, name, options['cwd'])
+            seen[sources, 'prompt'] = command[command.index('--print') + 1]
+            answer = {'show': True, 'question': 'q', 'answer': 'a', 'source': 's', 'excerpt': ''}
+            return subprocess.CompletedProcess(command, 0, json.dumps({'status': 'SUCCESS', 'structured_output': answer}), '')
+
+        (self.root / 'cierre.md').write_text('El cierre corre a las 06:00.')
+        folder = str(self.root.resolve())
+        with patch('meetintune.antigravity.run_agent', side_effect=run):
+            for sources in ('folder', 'both', 'web'):
+                Antigravity('agy').ask(Context.from_values(self.root, sources=sources, empty=self.root / 'vacia'), '¿A qué hora corre el cierre?')
+        # The rules of Antigravity do not stop its search: with "Folder only" the tool must not exist.
+        self.assertEqual(seen['folder'][:3], (['read_file', 'finish'], False, folder))
+        self.assertEqual(seen['both'][:3], (['read_file', 'search_web', 'finish'], False, folder))
+        self.assertEqual(seen['web'][:3], (['search_web', 'finish'], True, None))
+        self.assertIn('cierre.md', seen['folder', 'prompt'])
+        self.assertNotIn('cierre.md', seen['web', 'prompt'])
+        self.assertIn('You have no project files', seen['web', 'prompt'])
+        # An agent of the folder cannot take its place, and nothing is left behind.
+        self.assertEqual(len({seen[sources][3] for sources in ('folder', 'both', 'web')}), 3)
+        self.assertFalse(any(Path(seen[sources][4]).exists() for sources in ('folder', 'both', 'web')))
 
     def test_refuses_a_linked_conversation_for_an_agent_that_cannot_copy_it(self):
         meeting = Meeting({'antigravity': Antigravity('agy')})
