@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org/). While it is 0.x, a minor version 
 
 ## Unreleased
 
+- The information icon under the session form is round again.
 - A sessions file that cannot be read is never saved over: a copy is set aside even when its text is damaged, and if no copy can be made the file stays as it was.
 - A session whose folder is missing for a while, such as one on an external disk, keeps its context and opens it again when the folder is back.
 - **Ask** also appears on a question that failed, timed out or got no evidence, to ask it again.
