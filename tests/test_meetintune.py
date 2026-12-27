@@ -743,9 +743,9 @@ class MeetInTuneTest(unittest.TestCase):
         # In a home of its own: the list leaves no conversation in the one of the person.
         self.assertNotEqual(run.call_args.kwargs['env']['COPILOT_HOME'], str(self.root))
         for key in agents:
-            for output, code in (('', 1), ('no', 0) if key in ('claude', 'codex', 'copilot') else ('', 0)):
+            for output, exit_code in (('', 1), ('no', 0) if key in ('claude', 'codex', 'copilot') else ('', 0)):
                 with self.subTest(agent=key, output=output):
-                    result = given(key, output, code)[0]
+                    result = given(key, output, exit_code)[0]
                     self.assertEqual((result['models'], result['listed']), ([], False))
 
     def test_reuses_the_list_of_models_and_soon_asks_again_for_a_failed_one(self):
