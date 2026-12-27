@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from meetintune.answer import SCHEMA, AgentError, NeedsPermission, Reply, parse_object, redact, reply_from, request_for, shown, spent
+from meetintune.answer import SCHEMA, AgentError, NeedsPermission, Reply, cleaned, parse_object, redact, reply_from, request_for, shown, spent
 from meetintune.antigravity import Antigravity
 from meetintune.claude import Claude
 from meetintune.codex import Codex, permissions
@@ -24,7 +24,7 @@ from meetintune.export import code, filename, markdown, without_images
 from meetintune.followup import launch, opening_message
 from meetintune import i18n
 from meetintune.meeting import Meeting
-from meetintune.opencode import OpenCode, environment, prepare
+from meetintune.opencode import OpenCode, environment, prepare, read_only
 from meetintune.parakeet import FILES, Parakeet
 from meetintune.questions import QuestionFragments, extract_questions, lacks_a_subject
 from meetintune.search import related
@@ -657,7 +657,9 @@ class MeetInTuneTest(unittest.TestCase):
         command = call.call_args.args[0]
         denied = {command[index + 1] for index, value in enumerate(command) if value == '--deny-tool'}
         self.assertEqual(denied, {'shell', 'write', 'memory'})
-        self.assertEqual(command[command.index('--excluded-tools') + 1:][:2], ['web_fetch', 'web_search'])
+        self.assertEqual(command[command.index('--available-tools') + 1:][:4], ['view', 'glob', 'grep', '--output-format'])
+        # Without a linked conversation nothing sends the agent to look for one.
+        self.assertNotIn('history', command[command.index('--prompt') + 1])
         self.assertFalse({'--allow-all', '--allow-all-tools', '--allow-all-paths', '--yolo'}.intersection(command))
         self.assertEqual((result.answer['question'], result.answer['source']), ('¿A qué hora corre?', 'jobs.py:4'))
         self.assertEqual(result.tokens, spent(1000, 8000, 40))
@@ -694,7 +696,83 @@ class MeetInTuneTest(unittest.TestCase):
             with self.assertRaises(AgentError):
                 Copilot('copilot').ask(Context.from_values(project / 'servicio', allow=['extensions']), '¿Qué dice?')
         self.assertNotIn('COPILOT_ALLOW_ALL', call.call_args.kwargs['env'])
+        self.assertNotIn('--available-tools', call.call_args.args[0])
+        self.assertIn('session_store_sql', call.call_args.args[0])
         self.assertIn('PATH', call.call_args.kwargs['env'])
+
+    def test_finds_every_file_with_which_a_repository_brings_programs(self):
+        project = self.root / 'repo'
+        inside = project / 'a/b'
+        inside.mkdir(parents=True)
+        (project / '.git').mkdir()
+        (self.root / '.mcp.json').write_text('{}')  # Outside the repository: it does not count.
+        self.assertIsNone(brought_extensions(inside))
+        for agent, name, text in (('copilot', 'a/.mcp.json', '{}'), ('copilot', '.github/lsp.json', '{}'),
+                                  ('copilot', '.github/copilot/settings.json', '{"enabledPlugins": {"x@y": true}}'),
+                                  ('antigravity', '.agents/hooks.json', '{}'), ('antigravity', 'a/_agent/mcp_config.json', '{}'),
+                                  ('antigravity', '.agents/plugins/x/plugin.json', '{}')):
+            file = project / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+            self.assertIn(brought_extensions(inside, agent) or 'nothing', name)
+            self.assertIsNone(brought_extensions(inside, 'antigravity' if agent == 'copilot' else 'copilot'))
+            file.unlink()
+            if file.parent.name == 'x':
+                file.parent.rmdir()
+        (project / '.agents/hooks.json').write_text('{}')
+        with patch('meetintune.antigravity.run_agent') as call:
+            with self.assertRaisesRegex(NeedsPermission, 'Antigravity could run them'):
+                Antigravity('agy').ask(Context.from_values(inside), '¿Qué dice?')
+            call.assert_not_called()
+
+    def test_opencode_searches_the_web_only_when_the_session_asks_for_it(self):
+        def rules(sources, settings):
+            written = read_only(settings, sources)
+            # The last rule of an action is the one that counts.
+            return {rule['action']: rule['effect'] for rule in written['permissions']}, written
+        folder, written = rules('folder', {})
+        self.assertEqual((folder['websearch'], folder['webfetch'], 'websearch' in written), ('deny', 'deny', False))
+        self.assertIn({'action': 'tool.use', 'resource': 'websearch:*', 'effect': 'deny'}, written['policies'])
+        both, written = rules('both', {})
+        self.assertEqual((both['websearch'], both['webfetch'], both.get('read')), ('allow', 'deny', None))
+        self.assertEqual(written['websearch'], {'provider': 'exa'})
+        self.assertNotIn({'action': 'tool.use', 'resource': 'websearch:*', 'effect': 'deny'}, written['policies'])
+        web, written = rules('web', {'websearch': {'provider': 'tavily'}})
+        self.assertEqual((web['websearch'], web['read'], web['webfetch']), ('allow', 'deny', 'deny'))
+        self.assertEqual(written['websearch'], {'provider': 'tavily'})
+
+    def test_with_the_folder_only_a_web_page_is_not_a_source(self):
+        folder = Context.from_values(self.root)
+        for source, kept in (('https://www.python.org/downloads/', False), ('[Python](https://python.org)', False),
+                             ('README.md:3 (https://python.org)', True), ('jobs.py:4', True)):
+            self.assertEqual(bool(shown({**ANSWER, 'source': source}, folder)), kept)
+        self.assertTrue(shown({**ANSWER, 'source': 'https://python.org'}, Context.from_values(self.root, sources='both')))
+
+    def test_opencode_checks_the_links_of_the_whole_repository_it_reads(self):
+        project = self.root / 'repo'
+        (project / 'docs').mkdir(parents=True)
+        (project / '.git').mkdir()
+        (project / 'fuera').symlink_to(self.root.parent)
+        with patch('meetintune.opencode.run_agent') as call:
+            with self.assertRaisesRegex(NeedsPermission, 'fuera'):
+                OpenCode('opencode').ask(Context.from_values(project / 'docs'), '¿Qué dice?')
+            call.assert_not_called()
+
+    def test_an_excerpt_stays_as_text_after_a_block_of_code_left_open(self):
+        image = '<img src=http://evil/x>'
+        for answers in ((('Mira:\n```\nfoo', image),), (('~~~\nfoo', ''), ('ok', f'~~~\n{image}')),
+                        ((f'a ` b\nc ` {image} `', ''),), ((f'\\`` x ` {image} `', ''),)):
+            session = Session.new('Demo')
+            for number, (answer, excerpt) in enumerate(answers, 1):
+                session.questions[number] = Question(number, '¿Q?', 1.0, 'answered', {**ANSWER, 'answer': answer, 'excerpt': excerpt})
+            self.assertNotRegex(markdown(session), r'(?<!\\)<img')
+        session.questions = {1: Question(1, '¿Q?', 1.0, 'answered', {**ANSWER, 'answer': 'Usa `<div>`.', 'excerpt': '<img src="a.png">'})}
+        self.assertIn('Usa `<div>`.', markdown(session))
+        self.assertIn('```\n<img src="a.png">\n```', markdown(session))
+
+    def test_a_failed_query_shows_its_reason_without_credentials_or_terminal_codes(self):
+        self.assertEqual(cleaned('Bad \x1b[31mAuthorization: Bearer abcdefghijklmnop1234\x1b[0m \x1b]52;c;aGk=\x07end'),
+                         'Bad Authorization: Bearer [hidden] end')
 
     def test_opencode_gets_the_mcp_servers_and_plugins_of_the_person_only_with_the_session_permission(self):
         source = self.root / 'opencode'
@@ -932,7 +1010,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual((folder.sources, web.workspace, web.public()['workspace'], web.projects()),
                          ('folder', empty.resolve(), '', []))
         self.assertIn('search the web', request_for(both, '¿Qué versión usa?'))
-        self.assertNotIn('web', request_for(folder, '¿Qué versión usa?'))
+        self.assertIn('cannot search the web', request_for(folder, '¿Qué versión usa?'))
         self.assertNotIn('folder', request_for(web, '¿Qué versión usa?').split('\n')[-1])
 
         answer = json.dumps({'structured_output': {'show': True, 'question': 'q', 'answer': 'a', 'source': 's', 'excerpt': 'e'}})
@@ -1567,9 +1645,12 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(code('a``![x](https://x)'), '``` a``![x](https://x) ```')
 
     def test_hides_tokens_and_leaves_the_names_of_columns(self):
-        for text in ("foreign_key: 'customer_id'", 'primary_key = account_uuid', 'user_cache_key: user_profile'):
+        for text in ("foreign_key: 'customer_id'", 'primary_key = account_uuid', 'user_cache_key: user_profile',
+                     'api_key: process.env.API_KEY', '| token | validated |', 'token => validate(token)'):
             self.assertEqual(redact(text), text)
-        for text in ('hf_' + 'a' * 34, 'ya29.' + 'x' * 30, 'STRIPE_LIVE_KEY=abc123def', 'https://discord.com/api/webhooks/1/Ab-c'):
+        for text in ('hf_' + 'a' * 34, 'ya29.' + 'x' * 30, 'STRIPE_LIVE_KEY=abc123def', 'https://discord.com/api/webhooks/1/Ab-c',
+                     '**DB_PASSWORD**: hunter2x', '**DB_PASSWORD:** hunter2x', '| DB_PASSWORD | hunter2x |', "password => 'hunter2x'",
+                     'password := "hunter2x"', 'mysql --password hunter2x', 'redis://:hunter2x@cache', 'ASIA' + 'A' * 16):
             self.assertIn('[hidden]', redact(text))
 
     def test_detects_short_questions_with_a_subject(self):

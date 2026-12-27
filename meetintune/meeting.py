@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 from . import system
-from .answer import NeedsPermission, Reply, redact, shown
+from .answer import NeedsPermission, Reply, cleaned, redact, shown
 from .context import Context
 from .export import filename, markdown
 from .i18n import N_, t
@@ -404,9 +404,9 @@ class Meeting:
             error_seen = error
             status = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'error'
             tokens = getattr(error, 'tokens', None)
-            print(t('Question {id} got no answer: {error}', id=question.id, error=error), file=sys.stderr, flush=True)
+            print(t('Question {id} got no answer: {error}', id=question.id, error=cleaned(error)), file=sys.stderr, flush=True)
             if isinstance(error, RuntimeError):
-                note = str(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
+                note = cleaned(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
             elif not context.workspace.is_dir():
                 note = t('The context folder does not exist.')
             elif isinstance(error, FileNotFoundError):
