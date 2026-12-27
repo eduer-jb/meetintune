@@ -48,12 +48,12 @@ Run `python3 assistant.py --profile --open` in a terminal from this folder (on W
 If you prefer not to depend on the folder, install it with [pipx](https://pipx.pypa.io/) or try it with [uv](https://docs.astral.sh/uv/) and you will have the `meetintune` command in any terminal:
 
 ```sh
-pipx install git+https://github.com/eduer-jb/meetintune.git@v0.5.0
+pipx install git+https://github.com/eduer-jb/meetintune.git@v1.0.0
 meetintune --profile --open
 ```
 
 ```sh
-uvx --from git+https://github.com/eduer-jb/meetintune.git@v0.5.0 meetintune --profile --open
+uvx --from git+https://github.com/eduer-jb/meetintune.git@v1.0.0 meetintune --profile --open
 ```
 
 From a copy of the repository, `pipx install .` works. The package installs nothing else: Meet in Tune only uses the Python standard library. It is not on PyPI yet.

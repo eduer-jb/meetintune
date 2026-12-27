@@ -1,8 +1,10 @@
 # Changelog
 
-Versions follow [SemVer](https://semver.org/). While it is 0.x, a minor version may change behavior.
+Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version could change behavior.
 
-## Unreleased
+## 1.0.0 — 2026-12-27
+
+The first stable version.
 
 - **Each session can choose the model of its agent.** The panel lists the ones your account has, as the agent itself gives them, and goes before the model given in the terminal.
 - **Antigravity no longer searches the web with "Folder only".** Its own search was available in every query and its permission rules do not stop it. Now each query only has the tools for its sources.
