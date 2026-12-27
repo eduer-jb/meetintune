@@ -6,4 +6,4 @@ useDefault = true
 [[allowlists]]
 description = "Example credentials in the tests"
 # The history is scanned too, and there the file has its previous name.
-paths = ['''tests/test_(meetintune|sintonia)\.py$''']
+paths = ['''tests/test_(meetintune|sintonia|redaction)\.py$''']
