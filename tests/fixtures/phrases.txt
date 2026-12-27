@@ -1,0 +1,436 @@
+# Phrases of a meeting as Whisper writes them, with what the detector must do with each one (see tests/test_audio.py).
+# "|" separates two audio chunks and "=>" introduces the exact questions; without it, the phrase is one question.
+# The last four groups of each language are not questions about a project: none of them may reach the agent.
+
+[es direct]
+¿Qué job reintenta los webhooks fallidos?
+¿Cuál es el límite de peticiones por minuto?
+¿Cómo se inscribe un participante en el curso?
+¿Dónde se configura el tiempo de espera del cliente?
+¿Cuándo se ejecuta la sincronización nocturna?
+¿Quién aprobó el cambio del plazo de reembolso?
+¿Cuántos registros se manejan por página?
+¿La flag afecta todo el backend?
+¿El reporte incluye los usuarios inactivos?
+¿Se puede cancelar una suscripción a mitad de mes?
+¿Ya tenemos datos de prueba para esa demo?
+¿Y eso no afecta los reportes de contabilidad?
+¿Podemos desplegar el viernes sin congelar la rama?
+¿Hay algún límite para subir archivos?
+¿Qué buenas prácticas seguimos para los nombres de las ramas?
+¿Qué tan rápido responde la API con mil usuarios?
+¿Cómo está configurado el balanceador?
+¿Cómo va la migración de la base de datos?
+¿Quién sigue recibiendo las alertas de producción?
+¿Qué mal uso de la caché encontraron en la auditoría?
+¿Qué más guarda la tabla de sesiones?
+
+[es unmarked]
+Que job reintenta los webhooks fallidos.
+Quien aprobó el cambio del plazo de reembolso.
+Donde validamos la llave de idempotencia.
+Cómo se calcula el prorrateo de la suscripción.
+Qué pasa con los pagos pendientes.
+Cuántos usuarios soporta el plan básico.
+Dónde se guarda el historial de cambios.
+Cuál es la ruta del servicio de pagos.
+Cuándo se borra la caché de sesiones.
+Quién mantiene el módulo de reportes.
+como funciona el reintento de los webhooks
+cual es el límite de peticiones por minuto
+cuantos hay en la cola de reintentos
+como se despliega el servicio de pagos
+Cómo se conecta el panel con la base de datos
+como se conecta el panel con la base de datos
+cuando es la entrega de la versión nueva
+de que tabla sale el total de la factura
+para que sirve la cola de prioridad
+donde se guardan las llaves del proveedor
+por que se reinicia el servicio cada noche
+
+[es filler]
+Eh, cómo se calcula el prorrateo.
+O sea, qué job reintenta los webhooks.
+Pues cuánto tarda la migración.
+Perdón, qué tabla guarda los reembolsos.
+Mmm, dónde está la configuración del cliente.
+Este, cuál es el límite de peticiones.
+Ok, cuándo se borra la caché de sesiones.
+Bueno pues, cómo se despliega el servicio.
+
+[es indirect]
+Me pueden explicar cómo funciona el reintento de los webhooks.
+Me puedes decir cuál es el límite de peticiones.
+Nos puedes explicar qué hace el job nocturno.
+Podrían decirnos cuál es la ruta del servicio.
+Quería saber si el reporte incluye usuarios inactivos.
+Dime cuántas réplicas tiene el servicio.
+Explícame cómo se calcula el prorrateo.
+Mi pregunta es cuándo se borra la caché.
+Quisiera saber qué tabla guarda los reembolsos.
+Necesito saber dónde se configura el tiempo de espera.
+Alguien sabe por qué falla el pago con tarjetas extranjeras.
+Me gustaría saber quién aprueba los despliegues.
+La pregunta es si podemos cancelar a mitad de mes.
+Tengo una duda, cómo se calcula el prorrateo.
+Me gustaría entender por qué el servicio se reinicia de noche.
+Me puedes mostrar dónde está el archivo de rutas.
+Podemos saber cuántas personas usan el panel.
+Quisiera preguntar si el plan incluye soporte.
+Dime si la flag está activa en producción.
+Cuéntanos por qué cambiamos de proveedor.
+Otra pregunta es cómo se factura el exceso de uso.
+
+[es short]
+¿Cuándo lanzamos?
+¿Quién aprueba?
+¿Soporta Windows?
+¿Usamos Redis?
+¿Hay tests?
+¿Cuánto cuesta?
+¿Por qué Kafka?
+¿Qué cambió?
+¿Cuál endpoint?
+¿Dónde desplegamos?
+¿Qué falla?
+¿Tiene índices?
+¿Necesita internet?
+¿Qué versión?
+¿Cuál servicio?
+¿Quién paga?
+¿Acepta PDF?
+¿Qué puerto?
+¿Permite reembolsos?
+¿Dónde vive?
+
+[es two]
+¿Ya está listo el despliegue? ¿El cliente aprobó el presupuesto? => ¿Ya está listo el despliegue? ¿El cliente aprobó el presupuesto?
+¿Qué cubre la flag? ¿Tenemos pruebas para eso? => ¿Qué cubre la flag? ¿Tenemos pruebas para eso?
+¿Quién revisa los permisos? ¿Podemos desplegar el viernes? => ¿Quién revisa los permisos? ¿Podemos desplegar el viernes?
+¿Cuántos usuarios hay? Entonces, ¿cuándo migramos la base? => ¿Cuántos usuarios hay? ¿cuándo migramos la base?
+¿Cómo se activa el piloto? ¿La migración ya terminó? => ¿Cómo se activa el piloto? ¿La migración ya terminó?
+¿Se puede cancelar a mitad de mes? ¿Y cómo se calcula el prorrateo? => ¿Se puede cancelar a mitad de mes? ¿Y cómo se calcula el prorrateo?
+¿Dónde está el respaldo? ¿Necesitamos otra réplica? => ¿Dónde está el respaldo? ¿Necesitamos otra réplica?
+¿El reporte incluye inactivos? ¿Se exporta a Excel? => ¿El reporte incluye inactivos? ¿Se exporta a Excel?
+¿Qué tabla guarda los pagos? ¿Los reembolsos van en otra tabla? => ¿Qué tabla guarda los pagos? ¿Los reembolsos van en otra tabla?
+¿Usamos Redis o Kafka? ¿Eso lo decidió el equipo de datos? => ¿Usamos Redis o Kafka? ¿Eso lo decidió el equipo de datos?
+¿Se borran los registros viejos? ¿Cada cuánto? => ¿Se borran los registros viejos?
+¿Qué hace el proceso de limpieza? ¿En qué servidor corre? => ¿Qué hace el proceso de limpieza? ¿En qué servidor corre?
+¿Quién mantiene la librería? ¿Ese equipo todavía existe? => ¿Quién mantiene la librería? ¿Ese equipo todavía existe?
+¿Cómo se paga el plan anual? Perdón, ¿y el mensual tiene descuento? => ¿Cómo se paga el plan anual? ¿y el mensual tiene descuento?
+¿Cuál es el plan? ¿La empresa paga por usuario? => ¿Cuál es el plan? ¿La empresa paga por usuario?
+¿Es seguro el archivo? ¿Lo revisó alguien de seguridad? => ¿Es seguro el archivo? ¿Lo revisó alguien de seguridad?
+
+[es join]
+¿En qué podría afectar? ¿La feature flag de despliegues en el backend? => ¿En qué podría afectar la feature flag de despliegues en el backend?
+¿Qué pasa cuando | se activa la bandera en el backend? => ¿Qué pasa cuando se activa la bandera en el backend?
+¿Qué pasa? | Cuando se activa la flag del backend. => ¿Qué pasa cuando se activa la flag del backend?
+¿Qué pasa cuando? | ¿Se activa la bandera en el backend? => ¿Qué pasa cuando se activa la bandera en el backend?
+¿Ya tenemos datos de prueba para | esa demo? => ¿Ya tenemos datos de prueba para esa demo?
+¿Cómo se comporta el servicio si | el cliente cancela a mitad de mes? => ¿Cómo se comporta el servicio si el cliente cancela a mitad de mes?
+¿Cuál es la ruta de | el servicio de pagos? => ¿Cuál es la ruta de el servicio de pagos?
+¿Qué falla? ¿Cuando subimos el archivo? => ¿Qué falla cuando subimos el archivo?
+¿Necesitamos dos réplicas o solo una? | Yo creo que con una es suficiente. => ¿Necesitamos dos réplicas o solo una?
+¿Eso para cuando? | Para el viernes. => ¿Eso para cuando?
+¿Qué pasa cuando | ¿Cómo se inscribe un participante? => ¿Cómo se inscribe un participante?
+¿Qué job limpia? ¿Los archivos temporales del servidor? => ¿Qué job limpia los archivos temporales del servidor?
+¿Se puede subir el límite? ¿Para los clientes grandes? => ¿Se puede subir el límite para los clientes grandes?
+¿Cada cuánto corre el | proceso de limpieza? => ¿Cada cuánto corre el proceso de limpieza?
+¿Qué ocurre si | ya no hay conexiones libres? => ¿Qué ocurre si ya no hay conexiones libres?
+¿Lo guardamos en Redis? ¿O en la base de datos? => ¿Lo guardamos en Redis o en la base de datos?
+
+[es abbreviation]
+¿Qué pasa con los clientes de EE. UU. cuando migramos? => ¿Qué pasa con los clientes de EE. UU. cuando migramos?
+¿El Dr. Gómez aprobó el plan de pruebas? => ¿El Dr. Gómez aprobó el plan de pruebas?
+¿La Sra. Ruiz ya tiene acceso al panel? => ¿La Sra. Ruiz ya tiene acceso al panel?
+
+[es statement]
+Cuando hay un error el job lo reintenta tres veces.
+Como es viernes no vamos a desplegar nada.
+Quien puede ayudarte con eso es Marta.
+Como se acordó ayer el despliegue queda para el lunes.
+Cuando se activa la flag el cache se limpia solo.
+Donde hay más errores es en el módulo de pagos.
+Quien tiene los accesos es el equipo de plataforma.
+Como tiene muchos usuarios el proceso tarda más.
+Cuando es fin de mes la cola se llena.
+Que el job reintenta los webhooks ya lo sabemos.
+Como acordamos, hoy sale la versión.
+Cuando se active, les aviso.
+Quien termine primero avisa por el chat.
+Quien aprobó el cambio fue Ana.
+Como el servidor estaba lleno movimos los archivos.
+Cuando llegue Laura le preguntamos por el dominio.
+Quien hizo ese cambio ya no trabaja aquí.
+Donde podemos mejorar es en las pruebas.
+Que quede claro que nadie toca producción el viernes.
+Por que se cayó el servicio tuvimos que dar créditos.
+Como se puede ver en la gráfica el consumo bajó.
+
+[es exclamation]
+Qué desastre con el servidor ayer.
+Qué lento está el internet hoy.
+Qué bueno que ya quedó listo el despliegue.
+Qué pena la demora con eso.
+¡Qué buen trabajo hizo el equipo!
+Qué gran noticia para todo el equipo.
+Qué cansancio con estas reuniones.
+Qué bonito quedó el panel nuevo.
+¿Qué bueno que ya quedó listo el despliegue?
+¿Qué lento está el internet hoy?
+¿Qué desastre con el servidor ayer?
+Qué alivio que ya pasó la auditoría.
+Qué tristeza lo del cliente ese.
+Qué calor hace hoy en la oficina.
+Qué bien que se resolvió lo del dominio.
+Qué vergüenza con el cliente por el retraso.
+Qué nervios con la demo de mañana.
+Qué susto nos dio la caída de anoche.
+¿Qué chévere que ya funciona?
+
+[es courtesy]
+Muchas gracias a todos por venir.
+Buenos días, cómo están todos.
+¿Cómo están todos hoy?
+¿Qué tal el fin de semana?
+¿Cómo les va a todos?
+¿Cómo te fue en las vacaciones?
+¿Qué más, cómo vas?
+Que te vaya bien con eso.
+Que tengan un buen fin de semana.
+Que descansen, nos vemos mañana.
+¿Cómo has estado?
+¿Alguna pregunta antes de seguir?
+
+[es noise]
+¿Me oyen?
+¿Me escuchan bien?
+¿Se escucha?
+¿Listo?
+¿Todos listos?
+¿Está bien?
+¿Hay algo?
+¿Qué?
+¿Cómo así?
+¿No es cierto?
+¿Verdad?
+¿Todo bien?
+¿Me copian?
+¿Ven mi pantalla?
+¿Bueno?
+¿Hola?
+¿Está claro?
+¿Se me escucha?
+¿Vale?
+¿Ya entraron todos?
+¿Cómo dices?
+
+[en direct]
+How does the feature flag affect the backend?
+Which job retries the failed webhooks?
+What is the rate limit per minute?
+Where do we store the audit history?
+When does the nightly sync run?
+Who approved the change to the refund window?
+Do we have a rollback plan?
+Is the cache cleared after every deployment?
+Can we cancel a subscription in the middle of the month?
+Why does the payment fail with foreign cards?
+What is this flag for?
+So, how do we calculate proration?
+Has anyone tested staging?
+The report includes inactive users?
+How good is the test coverage of the payments module?
+Can everyone see the new dashboard in production?
+How is it deployed?
+Any idea why the import fails with large files?
+When the service goes down do we get an alert?
+How are things stored in the cache?
+Which is the right table for refunds?
+
+[en unmarked]
+which job retries the failed webhooks
+how do we calculate the proration
+does anyone know which job syncs the routes
+do we have a rollback plan
+Is the cache cleared after every deployment
+What time does the nightly sync run.
+Where is the client timeout configured.
+Who maintains the reports module.
+why does the payment fail with foreign cards
+how many users does the basic plan support
+what happens to the pending payments
+when do we clear the session cache
+where do the logs go
+how fast is the import with large files
+what does the cleanup job delete
+who can approve a refund
+which plan includes phone support
+what happens when the queue is full
+when is the next maintenance window
+
+[en filler]
+Um, how does the retry job work.
+Uh, which table stores the refunds.
+Sorry, what is the rate limit.
+You know, how do we deploy the payments service.
+I mean, where is the client timeout configured.
+Hmm, who approves the releases.
+
+[en indirect]
+My question is when we clear the session cache.
+Let me know which table stores the refunds.
+Walk me through how the retry job works.
+Just wondering who approves the releases.
+I'm wondering whether the migration locks the table.
+I wonder if the report includes inactive users.
+We'd like to know what time the nightly sync runs.
+Tell me how the proration is calculated.
+Can you explain how the retry queue works.
+Could someone tell us where the backups are stored.
+I wanted to ask how many replicas the service has.
+The question is whether we can cancel mid month.
+I was curious how the audit history is stored.
+Help me understand why the payment fails.
+Could you tell me where the logs go.
+I'd like to understand how the billing works.
+Let us know how the retry policy is configured.
+Remind me which port the service uses.
+Does anybody remember why we changed the vendor.
+Show me where the routes file is.
+Tell me if the flag is on in production.
+
+[en short]
+Why Kafka?
+Which database?
+Who approves?
+What changed?
+When's launch?
+Which endpoint?
+Supports Windows?
+What broke?
+Who deploys?
+What version?
+Which port?
+Who pays?
+What failed?
+Uses Redis?
+Where exactly?
+
+[en two]
+Who approves the release? When does it go to production? => Who approves the release? When does it go to production?
+Is the deployment ready? Did the client approve the budget? => Is the deployment ready? Did the client approve the budget?
+What does the flag cover? And do we have tests for it? => What does the flag cover? do we have tests for it?
+How many users are there? So when do we migrate the database? => How many users are there? when do we migrate the database?
+Where is the backup? We need another replica? => Where is the backup? We need another replica?
+Which table stores payments? The refunds are in another table? => Which table stores payments? The refunds are in another table?
+Do we use Redis or Kafka? Is that up to the data team? => Do we use Redis or Kafka? Is that up to the data team?
+Does the export work? When will we ship it? => Does the export work? When will we ship it?
+Who maintains the library? Does that team still exist? => Who maintains the library? Does that team still exist?
+How do we pay the yearly plan? Sorry, is the monthly one cheaper? => How do we pay the yearly plan? is the monthly one cheaper?
+Can we change the domain? How long would it take? => Can we change the domain? How long would it take?
+Is the file safe? Someone from security checked it? => Is the file safe? Someone from security checked it?
+What is the plan? The company pays per user? => What is the plan? The company pays per user?
+Where does the job run? If it fails, who gets the alert? => Where does the job run? If it fails, who gets the alert?
+
+[en join]
+What happens when | the flag is enabled in the backend? => What happens when the flag is enabled in the backend?
+What could it affect? The enrollment feature flag? => What could it affect the enrollment feature flag?
+Do we know when? | I think on Friday. => Do we know when?
+Are we going with plan A? | Yes, that is the idea. => Are we going with plan A?
+What happens? | When the build fails on staging. => What happens when the build fails on staging?
+How does the service behave if | the client cancels in the middle of the month? => How does the service behave if the client cancels in the middle of the month?
+What happens? When the build fails on staging? => What happens when the build fails on staging?
+Who owns the | reports module? => Who owns the reports module?
+Can we raise the limit? For the big customers? => Can we raise the limit for the big customers?
+Do we store it in Redis? Or in the database? => Do we store it in Redis or in the database?
+How often does the | cleanup job run? => How often does the cleanup job run?
+What happens if | there are no free connections? => What happens if there are no free connections?
+
+[en abbreviation]
+Did Dr. Brown approve the new test plan? => Did Dr. Brown approve the new test plan?
+Does Mr. Smith have access to the panel? => Does Mr. Smith have access to the panel?
+Do U.S. customers pay the same tax? => Do U.S. customers pay the same tax?
+
+[en statement]
+Which means the deadline moves to Friday.
+What matters most is latency.
+When the build passes the pipeline deploys to staging.
+What worries me is the migration.
+When we deploy, the job runs again.
+What we need is a retry on the sync job.
+The nightly sync finished without errors.
+I think that is fine.
+Which is why we moved the deadline.
+When the flag is on the cache is cleared.
+Whoever finishes first writes in the chat.
+Where we have more errors is the payments module.
+How we solve it is up to the team.
+What happened yesterday was a network problem.
+When Laura arrives we will ask her about the domain.
+Where we can improve is the tests.
+What we saw in the logs was strange.
+How it works is explained in the wiki.
+Which is good news for the team.
+What helped was the second replica.
+Why we changed the vendor is a long story.
+
+[en exclamation]
+What an amazing job by the team.
+What a mess with the server yesterday.
+What a great week for the project.
+How nice that it is finally ready.
+How cool is that, team.
+What great news for everyone.
+What a relief that the audit is over!
+How funny that it broke again.
+What a day we had yesterday.
+What great progress this week.
+How exciting that the pilot starts tomorrow.
+What an honor to be here with you.
+What luck that nobody noticed.
+
+[en courtesy]
+Thank you all for coming today.
+How are you all doing today?
+How is everyone doing?
+How was your weekend?
+How are you?
+What's up everyone?
+Any questions before we move on?
+How have you been?
+
+[en noise]
+Can you hear me?
+Does that make sense?
+Ready?
+All good?
+Right?
+What?
+How so?
+Everyone ready?
+Can you see my screen?
+Is this thing on?
+What else?
+Who's next?
+Why not?
+Anything else?
+Can you repeat that?
+Sorry?
+Still there?
+Is everyone here?
+Can you hear me now?
+Makes sense?
+Am I audible?
+
+[auto direct]
+¿Qué pasa con el deploy?
+How does the sync job handle retries?
+¿Cuál es el rate limit de la API?
+Which job syncs the routes?
+
+[auto statement]
+When the build passes the pipeline deploys to staging.
+Cuando hay un error el job lo reintenta tres veces.
+What an amazing job by the team.
+Qué desastre con el servidor ayer.

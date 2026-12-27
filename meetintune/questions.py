@@ -4,23 +4,38 @@ import unicodedata
 
 
 SENTENCE_END = re.compile(r'(?<=[.!?])\s+|\n+')
+# The period of "Dr. Brown" or "EE. UU." does not end the sentence. After initials only a lowercase letter tells it.
+TITLE = re.compile(r'(?:^|[\s¿(])(?:Mr|Mrs|Ms|Dr|Dra|Sr|Sra|Srta|Ing|Lic|Prof|St|EE)\.$')
+INITIALS = re.compile(r'(?:^|[\s¿(])(?:UU|(?:[A-Z]\.)+[A-Z]|p|ej|vs|e\.g|i\.e)\.$')
 ANNOTATION = re.compile(r'\[[^\[\]\n]{1,60}\]|\((?:música|aplausos|risas|silencio|ruido)\)', re.IGNORECASE)
 LEAD_IN = re.compile(
-    r'^(?:(?:bueno|oye|oigan|a ver|una pregunta|tengo una duda|por cierto|también|tambien|entonces|ahora|pero)\s*[,;:…]?\s+)+',
+    r'^(?:(?:(?:bueno|oye|oigan|a ver|una pregunta|tengo una (?:duda|pregunta)|por cierto|también|tambien|entonces|ahora|pero|pues|'
+    r'o sea|ok|okay|eh+|em+|mm+|aj[aá]|perd[oó]n|disculp(?:a|e|en))\s*[,;:…]?'
+    # These also start an ordinary sentence ("este servicio…"): they are a filler only before a comma.
+    r'|(?:este|mira|miren|digamos|claro|listo|bien|s[ií]|no)\s*[,…])\s+)+',
     re.IGNORECASE,
 )
 INTERROGATIVE = re.compile(
     r'^(?:y\s+)?(?:(?:a|de|en|con|para|por|sobre)\s+)?'
     r'(?:qué|cuál(?:es)?|cuánt[oa]s?|cuándo|dónde|adónde|cómo|quién(?:es)?)\b'
     r'|^(?:y\s+)?(?:(?:en|a|de|para|por) que\s|qu[eé]\s+(?:cambia|afecta|pasa|efecto|impacto|falta|ocurre|hace)\b)'
-    r'|^(?:y\s+)?(?:alguien\s+(?:sabe|(?:me|nos)\s+puede\s+(?:decir|explicar|confirmar))|saben?s?\s+si|me\s+pregunto\s+si|podr[ií]as?\s+(?:decirme|explicar|confirmar)|'
-    r'me\s+puedes?\s+(?:decir|explicar|confirmar)|quisiera\s+saber|quer[ií]a\s+preguntar)\b'
-    # Indirect question: "quisiéramos saber a qué hora…", "es importante saber qué jobs…".
-    r'|^(?:y\s+)?(?:quisi[eé]ra(?:mos)?|queremos|quiero|necesit(?:o|amos)|(?:me|nos)\s+gustar[ií]a|'
+    r'|^(?:y\s+)?(?:alguien\s+(?:sabe|(?:me|nos)\s+puede\s+(?:decir|explicar|confirmar))|saben?s?\s+si|me\s+pregunto\s+si|'
+    r'podr[ií]a[sn]?\s+(?:decir[mn]os?|decirme|(?:explicar|confirmar|contar|mostrar|aclarar|recordar)(?:me|nos)?)|'
+    r'(?:me|nos)\s+(?:puede[sn]?|podr[ií]a[sn]?)\s+(?:decir|explicar|confirmar|contar|mostrar|aclarar|recordar)|'
+    r'quisi[eé]ra(?:mos)?\s+(?:saber|preguntar)|quer[ií]a(?:mos)?\s+preguntar|'
+    r'ser[aá]\s+que\s+(?:puede[sn]?|podemos|se\s+puede|hay|tenemos))\b'
+    # Indirect question: "quisiéramos saber a qué hora…", "es importante saber qué jobs…", "mi duda es qué pasa…".
+    r'|^(?:y\s+)?(?:(?:quisi[eé]ra(?:mos)?|quer[ií]a(?:mos)?|queremos|quiero|necesit(?:o|amos)|(?:me|nos)\s+(?:gustar[ií]a|interesa)|podemos|puedo|se\s+puede|'
     r'(?:es|ser[ií]a)\s+(?:importante|bueno|clave|necesario)|falta|hay\s+que)\s+'
-    r'(?:saber|entender|conocer|confirmar|validar|revisar)\s+'
-    r'(?!que\s+(?:el|la|los|las|un|una|ya|no|se|esto|eso|hay|es)\b)(?:(?:a|en|de|por|con)\s+)?'
+    r'(?:saber|entender|conocer|confirmar|validar|revisar)|(?:mi|la|una|otra)\s+(?:pregunta|duda|consulta)\s+(?:es|ser[ií]a))\s+'
+    r'(?!que\s+(?:el|la|los|las|un|una|ya|no|se|esto|eso|hay|es|son|est[aá]n?|tod[oa]s?|nada|nadie|cada)\b)(?:(?:a|en|de|por|con)\s+)?'
     r'(?:qu[eé]|cu[aá]l(?:es)?|c[oó]mo|cu[aá]ndo|d[oó]nde|qui[eé]n(?:es)?|cu[aá]nt[oa]s?|si)\b'
+    # An order that asks: "dime cuántas réplicas…", "explícame cómo…". "Dime cuando termines" and "dime si necesitas
+    # algo" ask for a favor instead: "cuando" needs its accent, and "si" cannot speak to the listener.
+    r'|^(?:y\s+)?(?:d[ií](?:me|nos|game|ganme|ganos|gannos)|(?:expl[ií]ca|expl[ií]que|expl[ií]quen|cu[eé]nta|cu[eé]nte|cu[eé]nten|'
+    r'mu[eé]stra|mu[eé]stre|mu[eé]stren|recu[eé]rda|recu[eé]rde|acl[aá]ra)(?:me|nos))\s+(?:(?:a|en|de|por|con)\s+)?'
+    r'(?:qué|cu[aá]l(?:es)?|c[oó]mo|cuándo|d[oó]nde|qui[eé]n(?:es)?|cu[aá]nt[oa]s?|por\s+que'
+    r'|si\s+(?!(?:te|les?|necesitas?n?|quiere[sn]?|puede[sn]?|tiene[sn]?|prefiere[sn]?)\b))\b'
     # The interrogative may also come further on: "sería bueno saber la paginación, cuántos registros…".
     r'|^(?:y\s+)?(?:quisi[eé]ra(?:mos)?|queremos|quiero|necesit(?:o|amos)|(?:me|nos)\s+gustar[ií]a|'
     r'(?:es|ser[ií]a)\s+(?:importante|bueno|clave|necesario))\s+(?:saber|entender|conocer|confirmar)\b.*'
@@ -29,32 +44,70 @@ INTERROGATIVE = re.compile(
     r'(?:se|es|son|fue|funciona|afecta|queda|cambia|podr[ií]a|puede|tiene|hay|est[aá](?:n)?)\b'
     # Whisper sometimes leaves out both the marks and the accents: "que job reintenta los webhooks", "quien aprobó el
     # cambio", "donde validamos la llave". Without them only what a statement hardly starts with counts: `que` right
-    # before the name of a thing, and no "es" or "fue" further on ("quien aprobó el cambio fue Ana").
-    r'|^(?:y\s+)?(?:que\s+(?:jobs?|apis?|endpoints?|servicios?|versi[oó]n(?:es)?|tablas?|archivos?|m[oó]dulos?|clases?|'
+    # before the name of a thing (even as an exclamation, "¡Que job reintenta los webhooks!"), and no "es" or "fue" further on ("quien aprobó el cambio fue Ana").
+    r'|^¡?(?:y\s+)?(?:qu[eé]\s+(?:jobs?|apis?|endpoints?|servicios?|versi[oó]n(?:es)?|tablas?|archivos?|m[oó]dulos?|clases?|'
     r'm[eé]todos?|funci[oó]n(?:es)?|colas?|librer[ií]as?|flags?|variables?|par[aá]metros?|campos?|eventos?|procesos?|'
     r'permisos?|roles|rol|errores|error|l[ií]mites?|formatos?|reglas?|base\s+de\s+datos)'
     r'|quien(?:es)?\s+[a-záéíóúñ]+(?:ó|aron|ieron)|donde\s+[a-záéíóúñ]+[aei]mos)\s+'
-    r'(?!.*\b(?:es|son|fue|fueron|era|eran|ser[aá]|est[aá]|debe)\b)',
+    r'(?!(?:tan|m[aá]s)\b)(?!.*\b(?:es|son|fue|fueron|era|eran|ser[aá]|est[aá]|debe)\b)',
     re.IGNORECASE,
 )
-# "Qué bueno que ya quedó listo" is an exclamation, and Whisper writes it without its marks.
-EXCLAMATION = re.compile(r'^(?:y\s+)?qu[eé]\s+(?:bueno|buena|bien|mal|malo|mala|pena|l[aá]stima|rico|lindo|linda|ch[eé]vere|gusto|'
-                         r'alegr[ií]a|verg[uü]enza|maravilla|susto|raro|dif[ií]cil|f[aá]cil|interesante)\b', re.IGNORECASE)
+# "Qué bueno que ya quedó listo" is an exclamation. Whisper writes it without its marks or, at times, with those of a
+# question. "Qué buenas prácticas…" does ask.
+EXCLAMATION = re.compile(
+    r'^(?:(?:y|ay|uy)\s+)?qu[eé]\s+(?:buen[oa]?s?|gran|bien|mal[oa]?s?|pena|l[aá]stima|ric[oa]|lind[oa]s?|bonit[oa]s?|hermos[oa]s?|fe[oa]s?|'
+    r'ch[eé]vere|gusto|alegr[ií]a|verg[uü]enza|maravilla|susto|rar[oa]s?|dif[ií]cil|f[aá]cil|interesante|desastre|lent[oa]s?|r[aá]pid[oa]s?|'
+    r'cansancio|alivio|tristeza|triste|calor|fr[ií]o|cosa\s+tan|locura|suerte|dolor|incre[ií]ble|complicad[oa]s?|chistos[oa]|gracios[oa]|'
+    r'orgullo|emoci[oó]n|belleza|horror|horrible|terrible|aburrid[oa]|pereza|caos|nervios|sorpresa|milagro|genial|excelente|coincidencia)\b'
+    r'(?!\s+(?:pr[aá]cticas?|opci[oó]n|opciones|alternativas?|uso)\b)', re.IGNORECASE)
 INCOMPLETE = re.compile(r'\b(?:cuando|si|que|porque|de|en|para|con|el|la|los|las|un|una|del|al)\s*[.?,…]*$', re.IGNORECASE)
+# With its closing mark, a question may end in one of those words: "¿dos réplicas o solo una?", "¿eso para cuando?".
+COMPLETE = re.compile(r'\b(?:una|porque|(?:por|o)\s+que|(?:para|desde|hasta|de|y|o|sab\w+|dij\w+|dic\w+)\s+cuando)$', re.IGNORECASE)
 GENERAL_OPENING = re.compile(r'^(?:y\s+)?qu[eé]\s+(?:pasa|ocurre|sucede)(?:\s+entonces)?\s*[.?,…]*$', re.IGNORECASE)
 CONTINUATION = re.compile(r'^(?:cuando|si|al|con|en)\b(?!\s+(?:qu[eé]|cu[aá]l(?:es)?|qui[eé]n(?:es)?)\b)', re.IGNORECASE)
+# What Whisper writes as a second question may be the end of the first one: "¿en qué podría afectar? ¿la flag del backend?".
+# It opens with an article or a preposition and has no verb of its own; an alternative ("¿o lo dejamos?") also belongs to it.
+FRAGMENT = re.compile(
+    r'^o\s|^(?:y\s+)?(?:el|la|los|las|unos?|unas?|del?|al?|en|con|por|para|sobre|entre|desde|hasta|seg[uú]n|sin|sus?|nuestr[oa]s?|'
+    r'est[eao]s?|es[eao]s?)\b'
+    r'(?!.*\b(?:no|ya|lo|se|nos|me|te|les?|es|son|fue|hay|est[aá]n?|va|van|(?:tiene|puede|debe|hace|usa|funciona|afecta|cambia|queda|falla|'
+    r'llega|sale|entra|vence|incluye|lee|cuesta|acepta|soporta|necesita|corre|existe|permite|guarda|env[ií]a|recibe|muestra|sirve|sigue|'
+    r'pasa|empieza|termina|tarda|genera|requiere|depende|borra|paga|cobra|crea|vale|viene|trae|lleva|valida|maneja|procesa|actualiza|'
+    r'devuelve|elimina|responde|aprueba|revisa)n?|[^\W\d_]{2,}(?:ó|aron|ieron|[aei]mos|ab[ao]n?|ían?|ar[aá]n?|er[aá]n?|ir[aá]n?))\b)',
+    re.IGNORECASE)
 MIN_WORDS = 3
-DECLARATIVE = re.compile(r'^(?:como|cuando|donde)\b[^,]+,\s+\S', re.IGNORECASE)
+DECLARATIVE = re.compile(r'^(?:como|cuando|donde)\b[^,]+,\s+\S|^como\s+se\s+puede\s+ver\b', re.IGNORECASE)
+# Without marks or accents, "cuando se activa la flag" asks and "cuando se activa la flag el caché se limpia" states. What
+# tells them apart is a second clause after the first verb: another verb, or an article right after a noun.
+UNACCENTED = re.compile(
+    r'^(?:y\s+)?(?:(?:como|cuando|donde|quien(?:es)?)\s+(?:(?:se|podr[ií]a|puede)\s+)*\w+'
+    r'|para\s+que\s+(?:(?:no|se)\s+)*\w+|(?:en|a|de|por)\s+que\s+(?:\w+\s+)?(?:(?:no|se)\s+)*\w+)', re.IGNORECASE)
+SECOND_VERB = re.compile(r'\b(?:no|ya|lo|se|nos|me|te|les?|es|son|fue|hay|est[aá]n?|tienen?|quedan?|deben?|va|van|nadie|nunca|\w{2,}(?:[aei]mos|ó|aron|ieron))\b', re.IGNORECASE)
+BEFORE_ARTICLE = re.compile(r'(\w+)\s+(?:el|la|los|las|un|una)\s', re.IGNORECASE)
+LINKS = frozenset('de a en con por para y o que sobre entre desde hasta según segun sin todo toda todos todas ambos ambas'.split())
+
+
+def states(body):
+    """Tells a Spanish statement from a question when it came without its marks."""
+    opening = UNACCENTED.match(body)
+    rest = body[opening.end():] if opening else ''
+    return bool(DECLARATIVE.match(body) or SECOND_VERB.search(rest)
+                or any(word.lower() not in LINKS and not word.lower().endswith(('ar', 'er', 'ir')) for word in BEFORE_ARTICLE.findall(rest)))
 
 
 # The same rules for English. Whisper nearly always ends a question with "?", so these
 # expressions mostly cover the question that arrives without the mark or split by a pause.
 LEAD_IN_EN = re.compile(
-    r"^(?:(?:so|well|okay|ok|hey|also|and|but|now|right|actually|by the way|quick question|one question|"
-    r"i have a question|just)\s*[,;:…]?\s+)+",
+    r"^(?:(?:(?:so|well|okay|ok|hey|also|and|but|now|right|actually|by the way|quick question|one question|"
+    r"i have a question|just|uh+|um+|er+m?|h?mm+|oh|sorry|excuse me)\s*[,;:…]?"
+    # These also start an ordinary sentence ("you know the answer"): they are a filler only before a comma.
+    r"|(?:you know|i mean|like|yeah|yes|no|guys|please)\s*[,…])\s+)+",
     re.IGNORECASE,
 )
 ASKS_EN = r'(?:what|which|how|when|where|who|why|if|whether)'
+# "Let me know when you are done" and "tell me if you need anything" ask for a favor, not for an answer.
+TELLS_EN = r'(?:what(?!\s+you\b)|which|how|where|who|why|whether)'
+AUXILIARY = r"(?:is|are|am|was|were|do|does|did|can|could|will|would|should|shall|has|have|had|may|might|must)(?:n't)?"
 INTERROGATIVE_EN = re.compile(
     r"^(?:(?:in|on|at|for|with|about|to|from|by)\s+)?(?:what|which|when|where|why|who|whom|whose|how)\b"
     r"|^(?:does|did|is|are|was|were|can|could|will|would|should|has|had|may|might)(?:n't)?\s+"
@@ -64,44 +117,91 @@ INTERROGATIVE_EN = re.compile(
     r"|^(?:do|have)(?:n't)?\s+(?:we|you|it|they|these|those|there|i|any(?:one|body)?|some(?:one|body)?|every(?:one|body)?)\b"
     r"|^(?:does\s+)?any(?:one|body)\s+knows?\b"
     # Indirect question: "we'd like to know what time…", "it's important to know which jobs…".
-    r"|^(?:i|we)(?:'d|\s+would)?\s+(?:like|want|need|wanted|needed)\s+to\s+"
-    r"(?:know|understand|confirm|check|validate)\s+(?:(?:in|on|at|for|with|about|to)\s+)?" + ASKS_EN + r"\b"
+    r"|^(?:i|we)(?:'d|\s+would)?\s+(?:like|love|want|need|wanted|needed)\s+to\s+"
+    r"(?:know|ask|understand|confirm|check|validate)\s+(?:(?:in|on|at|for|with|about|to)\s+)?" + ASKS_EN + r"\b"
     r"|^(?:it(?:'s|\s+is|\s+would\s+be|'d\s+be))\s+(?:important|good|useful|key|helpful|great|nice)\s+to\s+"
     r"(?:know|understand|confirm)\b.*\b" + ASKS_EN + r"\b"
-    r"|^(?:i'm|we're|i\s+am|we\s+are|i\s+was|we\s+were)\s+wondering\b|^(?:i|we)\s+wonder\b"
-    r"|^(?:tell|explain\s+to)\s+(?:me|us)\s+" + ASKS_EN + r"\b",
+    r"|^(?:i'm|we're|i\s+am|we\s+are|i\s+was|we\s+were)\s+wondering\b|^(?:i|we)\s+wonder\b|^wondering\s+" + ASKS_EN + r"\b"
+    r"|^(?:my|the|our|one|another)\s+question\s+is\s+(?:(?:in|on|at|for|with|about|to)\s+)?" + ASKS_EN + r"\b"
+    r"|^(?:i'm|i\s+am|i\s+was)\s+curious\s+(?:about\s+)?" + ASKS_EN + r"\b"
+    r"|^(?:let\s+(?:me|us)\s+know|help\s+(?:me|us)\s+understand|(?:walk|talk)\s+(?:me|us)\s+through|(?:show|remind)\s+(?:me|us))\s+" + TELLS_EN + r"\b"
+    r"|^(?:tell|explain\s+to)\s+(?:me|us)\s+(?:" + TELLS_EN + r"|if(?!\s+you\b)|when(?!\s+(?:you\b|(?:it|that|this)(?:'s|\s+is)\b)))\b",
     re.IGNORECASE,
 )
 # In English a complete question may end in a preposition ("What is this flag for?"): they do not count as a cut.
-INCOMPLETE_EN = re.compile(r'\b(?:when|if|because|the|a|an|and|or|but)\s*[.?,…]*$', re.IGNORECASE)
+# The article is never a capital letter there: "plan A" is complete.
+INCOMPLETE_EN = re.compile(r'\b(?:when|if|because|the|(?-i:a)|an|and|or|but)\s*[.?,…]*$', re.IGNORECASE)
+# With its closing mark, "do we know when?" is complete and "what happens when?" is not.
+COMPLETE_EN = re.compile(r'\b(?:(?:know|knows|since|by|until|till|say|says|said|sure|and|or|exactly|decided?)\s+when'
+                         r'|(?:plan|option|version|team|phase|group|type)\s+a)$', re.IGNORECASE)
 GENERAL_OPENING_EN = re.compile(r'^what\s+happens(?:\s+then)?\s*[.?,…]*$', re.IGNORECASE)
-CONTINUATION_EN = re.compile(r'^(?:when|if|once|after|with|in)\b(?!\s+(?:what|which|who)\b)', re.IGNORECASE)
-# "When we deploy, the job runs." and "What we need is…" are statements: they are not questions.
-DECLARATIVE_EN = re.compile(r'^(?:when|where|while|how|what|why|who)\b[^,]+,\s+\S'
-                            r'|^(?:what|how|where|when|why)\s+(?:we|i|you|they|it|he|she|this|that)\b', re.IGNORECASE)
+# "When does it ship?" is a question of its own; "when the build fails" goes on with the previous one.
+CONTINUATION_EN = re.compile(r"^(?:when(?!'s|\s+" + AUXILIARY + r"\b)|if|once|after|with|in)\b(?!\s+(?:what|which|who)\b)", re.IGNORECASE)
+FRAGMENT_EN = re.compile(
+    r"^or\s|^(?:and\s+)?(?:the|an?|our|your|their|my|this|that|these|those|for|of|to|from|on|at|with|in|about|by|like|between|under|during|"
+    r"after|before|without|only|maybe|including)\b"
+    r"(?!.*\b(?:" + AUXILIARY + r"|i|we|you|they|he|she|it|(?:need|get|goe?|work|run|expire|read|fail|break|use|take|cost|depend)s?|(?:pay|own|send|store|handle|support|include|allow|require|return|create|delete|keep|come)s|"
+    r"(?<!the\s)(?<!a\s)(?<!our\s)\w{3,}ed)\b)", re.IGNORECASE)
+# Without its mark, an English question puts the auxiliary before the subject: "when do we deploy". "When we deploy, the job
+# runs", "what we need is…", "which means…" and "who approved it was Ana" are statements.
+DECLARATIVE_EN = re.compile(
+    r"^(?:when|where|why)\s+(?!(?:exactly|else|not)\b|" + AUXILIARY + r"\b)"
+    r"|^how\s+(?!(?:many|much|often|long|far|come|to|about|exactly|else)\b|(?:\w+\s+)?" + AUXILIARY + r"\b)"
+    r"|^what\s+(?:we|i|you|they|it|he|she|this|that|the|an?|our|my|your|their)\b"
+    r"|^what\s+(?:matters?|worries|worried|concerns?|surprise[sd]|helps?|helped|happened|counts?|remains?|changed|bothers?|bothered|hurts?|works?)"
+    r"\b.*\b(?:is|was|are|were)\b"
+    r"|^which\s+(?:means|meant|leaves?|left|brings?|brought|reminds?|makes?|made|explains?|gives|leads|is\s+(?:why|what|how|good|great|fine|nice|bad))\b"
+    r"|^who\s+(?!(?:is|are|was|were)\b)\w+\s+(?:(?!if\b|whether\b|when\b|what\b|how\b|why\b|that\b)\w+\s+){1,4}(?:is|was)\b"
+    r"|^(?:what|who)\b(?!\s+" + AUXILIARY + r"\b)[^,]+,\s+\S|^while\b[^,]+,\s+\S", re.IGNORECASE)
+# "What a mess", "how nice that it is ready" and "what great news" never ask, whatever mark they end with.
+EXCLAMATION_EN = re.compile(
+    r"^what\s+(?:an?|luck)\b|^how\s+(?:nice|cool|great|funny|sad|lovely|awesome|weird|strange|kind|exciting|terrible|wonderful)\s*(?:$|(?:that|of|it|is\s+that)\b)"
+    r"|^what\s+(?:great|good|bad|terrible|awful|lovely|beautiful|amazing|wonderful|horrible|nice|fantastic|awesome)\s+\w+\b(?!.*\b" + AUXILIARY + r"\b)",
+    re.IGNORECASE)
 
 
-# Two words are enough when the first is the verb of a yes-or-no question: "¿Usamos Redis?", "¿Hay tests?".
-SHORT = re.compile(r'^(?:hay|usamos|usan|tenemos|tienen|existe|existen|est[aá]|est[aá]n)\s+[\wáéíóúñü-]{3,}$', re.IGNORECASE)
+# Two words are enough, with the question mark, when they name something: "¿Usamos Redis?", "¿Quién aprueba?", "Why Kafka?".
+SHORT = re.compile(
+    r'^(?:(?:qu[eé]|cu[aá]l(?:es)?|cu[aá]nt[oa]s?|cu[aá]ndo|d[oó]nde|c[oó]mo|qui[eé]n(?:es)?|usamos|tenemos|hay|est[aá]n?|'
+    r'(?:usa|tiene|existe|soporta|necesita|incluye|permite|acepta|requiere|guarda|afecta)n?)'
+    r"|(?:what|which|who|whose|when|where|why|how)(?:'s|'re)?|any|(?:support|use|need|require|include|allow|handle)s?)\s+[\w+#.-]{3,}$",
+    re.IGNORECASE)
 
 
 class Rules:
     """Rules of a language to recognize a question and to write it."""
 
-    def __init__(self, lead_in, interrogative, incomplete, general_opening, continuation, declarative, write):
-        self.lead_in, self.interrogative, self.incomplete = lead_in, interrogative, incomplete
-        self.general_opening, self.continuation, self.declarative, self.write = general_opening, continuation, declarative, write
+    def __init__(self, lead_in, interrogative, incomplete, complete, general_opening, continuation, fragment, states, exclamation, write):
+        self.lead_in, self.interrogative = lead_in, interrogative
+        self.incomplete, self.complete = incomplete, complete
+        self.general_opening, self.continuation, self.fragment = general_opening, continuation, fragment
+        self.states, self.exclamation, self.write = states, exclamation, write
 
     def body(self, fragment, marked):
         body = self.lead_in.sub('', fragment.partition('?')[0]).strip(' .,!…')
+        closed = '?' in fragment
         # One or two words ("¿Qué?", "¿Cómo así?") are not enough to query the project and usually come from noise.
-        short = '?' in fragment and SHORT.match(body) and not lacks_a_subject(body)
-        if len(body.split()) < MIN_WORDS and not short and not self.incomplete.search(body) and not self.general_opening.match(body):
+        short = closed and SHORT.match(body) and not lacks_a_subject(body)
+        if len(body.split()) < MIN_WORDS and not short and not self.cut(body, closed) and not self.general_opening.match(body):
             return None
-        if marked or '?' in fragment or (self.interrogative.match(body) and not self.declarative.match(body)
-                                         and not EXCLAMATION.match(body)):
-            return body
+        if self.exclamation.match(body):
+            return None
+        if marked or closed or (self.interrogative.match(body) and not self.states(body)):
+            return body.lstrip('¡')
         return None
+
+    def cut(self, body, closed):
+        """Tells whether a pause left the question halfway: "¿Qué pasa cuando"."""
+        return bool(self.incomplete.search(body)) and not (closed and self.complete.search(body))
+
+    def starts(self, fragment):
+        """Tells whether it begins a question of its own, and not the rest of the previous one."""
+        body = self.lead_in.sub('', fragment)
+        return bool(self.interrogative.match(body)) and not self.continuation.match(body)
+
+    def belongs(self, fragment):
+        """Tells whether what Whisper wrote as another question is the end of the previous one."""
+        return bool(self.fragment.match(fragment) or (self.continuation.match(fragment) and ',' not in fragment))
 
 
 def capital(body):
@@ -109,10 +209,10 @@ def capital(body):
 
 
 RULES = {
-    'es': Rules(LEAD_IN, INTERROGATIVE, INCOMPLETE, GENERAL_OPENING, CONTINUATION, DECLARATIVE,
+    'es': Rules(LEAD_IN, INTERROGATIVE, INCOMPLETE, COMPLETE, GENERAL_OPENING, CONTINUATION, FRAGMENT, states, EXCLAMATION,
                 lambda body: f'¿{capital(body)}?'),
-    'en': Rules(LEAD_IN_EN, INTERROGATIVE_EN, INCOMPLETE_EN, GENERAL_OPENING_EN, CONTINUATION_EN, DECLARATIVE_EN,
-                lambda body: f'{capital(body)}?'),
+    'en': Rules(LEAD_IN_EN, INTERROGATIVE_EN, INCOMPLETE_EN, COMPLETE_EN, GENERAL_OPENING_EN, CONTINUATION_EN, FRAGMENT_EN,
+                DECLARATIVE_EN.match, EXCLAMATION_EN, lambda body: f'{capital(body)}?'),
 }
 LANGUAGES = (*RULES, 'auto')
 SPANISH = frozenset('el la los las un una de del que qué en es y por para con se no lo como cómo cuál cuándo dónde '
@@ -140,37 +240,58 @@ class QuestionFragments:
     microphone sends it in two audio chunks ("¿Qué pasa cuando" and then "se activa la flag").
     """
 
+    # Seconds of silence after which the rest of a question is no longer expected.
     WAIT = 8
+    # The rest arrives transcribed: besides the silence, the longest audio chunk, its closing pause and the transcription.
+    PATIENCE = WAIT + 20
 
     def __init__(self):
+        # The opening kept: its text, whether it is only a general one ("¿Qué pasa?"), when it ended, when it arrived and its language.
         self.pending = None
 
-    def scan(self, text, language='es'):
+    def scan(self, text, language='es', start=None, end=None):
+        """Returns the questions of a transcribed text. `start` and `end` are the seconds of the recording where its voice is:
+        the wait for the rest of a question counts only the silence, not what the rest or its transcription take."""
         now = time.monotonic()
+        start, end = now if start is None else start, now if end is None else end
         rules = rules_for(language, f'{self.pending[0] if self.pending else ""} {text}')
         questions = []
         previous = None
         for position, (fragment, marked) in enumerate(fragments(text)):
             candidate = rules.body(fragment, marked)
             tail = fragment.strip(' .,!?…')
-            starts_question = rules.interrogative.match(tail) and not rules.continuation.match(tail)
+            own = rules.starts(tail)
             if self.pending:
-                opening, deadline = self.pending
-                self.pending = None
-                if now < deadline and not starts_question and (rules.incomplete.search(opening) or rules.continuation.match(tail)):
+                opening, general, ended, *_rest = self.pending
+                if start - ended < self.WAIT and not own and (not general or rules.continuation.match(tail)):
                     candidate = f'{opening} {lowercase_start(tail)}'
-            elif candidate and not starts_question and previous == position - 1:
+                    self.pending = None
+                else:
+                    questions.extend(self.flush())
+            elif candidate and not own and previous == position - 1 and rules.belongs(tail):
                 candidate = f'{questions.pop()} {lowercase_start(candidate)}'
             if not candidate:
                 continue
-            if rules.incomplete.search(candidate) or rules.general_opening.match(candidate):
-                self.pending = (candidate[:250], now + self.WAIT)
+            general = bool(rules.general_opening.match(candidate))
+            if general or rules.cut(candidate, '?' in fragment):
+                self.pending = (candidate[:250], general, end, now, rules)
             else:
                 questions.append(candidate)
                 previous = position
-        if self.pending and now >= self.pending[1]:
-            self.pending = None
+            start = end  # The next sentence of the same text follows without a silence worth counting.
         return [rules.write(question) for question in questions]
+
+    def expired(self, at_once=False):
+        """The opening whose rest did not arrive in time, or that nobody will complete, written as a question."""
+        if not self.pending or not (at_once or time.monotonic() - self.pending[3] >= self.PATIENCE):
+            return []
+        rules = self.pending[4]
+        return [rules.write(question) for question in self.flush()]
+
+    def flush(self):
+        """Lets go of the opening kept: it is still a question if it names something ("¿Qué pasa cuando" does not)."""
+        opening, self.pending = self.pending, None
+        return [opening[0]] if opening and not lacks_a_subject(opening[0]) else []
 
 
 def lowercase_start(text):
@@ -190,7 +311,13 @@ def extract_questions(text, language='es'):
 
 def fragments(text):
     cleaned = ANNOTATION.sub(' ', text).replace('\r', '\n')
+    segments = []
     for segment in SENTENCE_END.split(cleaned):
+        if segments and (TITLE.search(segments[-1]) or INITIALS.search(segments[-1]) and segment[:1].islower()):
+            segments[-1] += f' {segment}'
+        else:
+            segments.append(segment)
+    for segment in segments:
         for index, fragment in enumerate(segment.split('¿')):
             fragment = ' '.join(fragment.split())
             if fragment and any(letter.isalpha() for letter in fragment):
@@ -221,8 +348,28 @@ right sure clear sense hear listening isn t s
 """.split())
 
 
+# What people ask each other in a call, without accents or marks: no folder and no web page has the answer.
+SMALL_TALK = re.compile(
+    r'^(?:(?:y|si|and|so|hi|hello|hola) )?(?:'
+    r'como (?:estas?|estan|vas?|van|vamos|siguen|has estado|han estado)(?: (?:tod[oa]s|ustedes|usted|hoy|chicos|muchachos|equipo))*$'
+    r'|como (?:te|les|le) (?:va|fue|ha ido|han ido)\b(?! a \w+[aei]r\b)|como (?:amanec|durmi)\w+|como (?:dices?|dijiste)$'
+    r'|que tal(?:$| (?:el|la|las|los|tu|su|sus|tus) (?:fin|dia|semana|vacaciones|viaje|almuerzo|puente|noche)\b)|que mas(?:$| como\b)|que (?:hubo|opinan|piensan|dicen)$'
+    r'|(?:me|nos) (?:oyen?|oyes|escuchan?|escuchas|copian?|siguen|sigues|ven?|ves)(?: \w+){0,2}$'
+    r'|(?:se )?(?:ven?|escuchan?|oyen?) (?:bien )?(?:mi |la |el )?(?:pantalla|camara|microfono|audio)(?: bien)?$'
+    r'|(?:hay |tienen )?(?:alguna |otra )*(?:preguntas?|dudas?|comentarios?)(?: (?:antes|hasta|mas)\b.*)?$'
+    r'|(?:ya )?(?:estamos|estan|entraron|llegaron) tod[oa]s$|(?:me |nos )?(?:puedes?|pueden|podrias?) repetir(?: \w+){0,2}$'
+    r'|quien(?:es)? (?:habla|sigue|falta|faltan|empieza|comienza)$'
+    r'|how (?:are|is|s|have) (?:you|things|it|everyone|everybody)(?: (?:all|guys|been|going|doing|feeling|today|everyone|team|so far))*$'
+    r'|how (?:was|were) (?:your|the) (?:weekend|trip|vacation|holidays?|day|night|flight|lunch)\b|what s (?:up|new)\b|what (?:else|now)$'
+    r'|(?:can|could) (?:you|everyone|everybody|anyone|anybody)(?: all| guys)? (?:hear|see) (?:me|us|my (?:screen|camera|slides)|the screen)\b'
+    r'|can you (?:please )?(?:repeat|say) (?:that|it)(?: again| please)*$|(?:is|are) (?:everyone|everybody|we|you)(?: all)? (?:here|there|ready|good|set)$|am i audible$'
+    r'|any (?:questions?|comments?|thoughts?|updates?|news|ideas?|luck)(?: (?:before|so far)\b.*)?$'
+    r'|who(?: s| is)? (?:next|there|talking|speaking|missing)$'
+    r')')
+
+
 def lacks_a_subject(question):
     """Tells whether the question names nothing to search for: asking it would spend a query with no possible answer."""
     letters = unicodedata.normalize('NFD', question.casefold())
     words = re.sub(r'[^a-z0-9]+', ' ', ''.join(letter for letter in letters if not unicodedata.combining(letter))).split()
-    return all(word in EMPTY_WORDS for word in words)
+    return all(word in EMPTY_WORDS for word in words) or bool(SMALL_TALK.match(' '.join(words)))
