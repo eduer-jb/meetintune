@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import threading
@@ -19,6 +20,8 @@ from .transcription import Capture, Transcript
 # Without a folder there is no agent to ask: questions are detected and stay unanswered.
 NO_AGENT = N_('The agent of this session is not installed on this computer. Questions are detected but not '
               'answered: choose another agent and save the context.')
+MISSING_CONTEXT = N_('The context of this session could not be opened: {folder}. Questions are detected but not answered. '
+                     'If that folder is on a disk, connect it and try again; otherwise choose a folder and save the session.')
 NO_CONTEXT = N_('This session has no saved context: questions are detected but not answered. '
                 'Stop listening, choose a folder or "Web only", and save the session.')
 
@@ -49,6 +52,7 @@ class Meeting:
         self.unsaved, self.save_again = '', 0.0
         self.transcript_path = transcript_path
         self.capture = Capture(auto_capture)
+        self.opening = threading.Lock()
         self.lock = threading.Lock()
         self.closed = threading.Event()
         self.state = 'idle'
@@ -86,10 +90,11 @@ class Meeting:
         if self.state == 'running':
             seconds += time.monotonic() - self.started
         context = self.context.public() if self.context else None
+        message = self.message or (self.missing_locked() if self.session.missing else '')
         return {'live': context is not None, 'context': context, 'state': self.state,
                 'generation': self.generation, 'seconds': seconds, 'input': self.source,
                 'processing': bool(self.reviewing.intersection(self.questions)),
-                'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), self.message))),
+                'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), message))),
                 'questions': [self.questions[key].public() for key in reversed(self.questions)],
                 'session': self.session.id, 'name': self.session.name,
                 'sessions': [session.summary() for session in self.sessions.values()],
@@ -108,8 +113,8 @@ class Meeting:
         """Looks for the agents again, to recognize one just installed without restarting the panel."""
         found = self.detect() if self.detect else {}
         with self.lock:
-            # An agent already detected is kept: it may have a query in progress.
-            self.agents = {**found, **self.agents}
+            # An agent already detected is kept while its program is where it was: another folder may hold it now.
+            self.agents = {**found, **{key: agent for key, agent in self.agents.items() if installed(agent)}}
         return self.snapshot()
 
     def models_of(self, key):
@@ -251,15 +256,24 @@ class Meeting:
             self.save_again = time.monotonic() + SAVE_AGAIN
 
     def agent_locked(self):
+        self.session.reopen()  # Its disk may be connected again.
         return self.agents.get(self.context.agent) if self.context else None
 
     def missing_locked(self):
         """Why there is nobody to answer: the context is missing or the saved agent is not on this computer."""
+        folder = (self.session.missing or {}).get('workspace')
+        if folder and not self.context:
+            return t(MISSING_CONTEXT, folder=folder)
         return t(NO_AGENT if self.context else NO_CONTEXT)
 
     def command(self, action, source='meeting'):
         with self.lock:
+            if action == 'start' and self.state != 'idle':
+                # Another tab started it: both would send what they hear.
+                raise ValueError(t('Listening is already on, maybe in another tab. Stop it before starting again.'))
             if action == 'start' and source == 'meeting' and not self.agent_locked():
+                if self.session.missing:
+                    raise ValueError(self.missing_locked())
                 raise ValueError(t('Choose a folder and check that the agent is available in the terminal.'))
             if action == 'start' and self.state == 'idle':
                 self.start_locked(source)
@@ -271,7 +285,23 @@ class Meeting:
                 self.message = t('Listening again.')
             elif action == 'stop' and self.state != 'idle':
                 self.finish_locked(t('Listening stopped.'))
-            return self.snapshot_locked()
+            if not (action == 'start' and source == 'meeting' and self.capture.automatic and not self.transcript_path):
+                return self.snapshot_locked()
+            generation = self.generation
+        return self.open_capture(generation)
+
+    def open_capture(self, generation):
+        """Opening Meeting Transcriber takes seconds: without the lock, the panel goes on answering and can be stopped."""
+        with self.opening:
+            ready, message = self.capture.start()
+            with self.lock:
+                if self.state == 'idle':  # It was stopped meanwhile: what was just opened is stopped too.
+                    self.finish_locked(self.message)
+                elif generation == self.generation and not ready:
+                    self.finish_locked(message)
+                elif generation == self.generation and self.state == 'running':
+                    self.message = message
+                return self.snapshot_locked()
 
     def start_locked(self, source):
         self.generation += 1
@@ -288,10 +318,10 @@ class Meeting:
             self.transcript = self.file_transcript or Transcript(time.time_ns())
             if self.transcript_path:
                 self.message = t('Waiting for new phrases from the transcript file.')
+            elif self.capture.automatic:
+                self.message = t('Waiting for the transcript from Meeting Transcriber.')
             else:
-                ready, self.message = self.capture.start()
-                if not ready:
-                    self.finish_locked(self.message)
+                _ready, self.message = self.capture.start()
         else:
             self.transcript = None
             self.message = t('Waiting for a question.') if self.agent_locked() else self.missing_locked()
@@ -451,7 +481,7 @@ class Meeting:
                 note = cleaned(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
             elif not context.workspace.is_dir():
                 note = t('The context folder does not exist.')
-            elif isinstance(error, FileNotFoundError):
+            elif isinstance(error, FileNotFoundError) or context.agent not in self.agents:
                 note = t(NO_AGENT)  # It was uninstalled while the panel was open.
         finally:
             with self.lock:
@@ -463,7 +493,7 @@ class Meeting:
                     question.note = note
                     question.needs_permission = isinstance(error_seen, NeedsPermission)
                     question.translation = translation
-                    if isinstance(error_seen, NeedsPermission):
+                    if isinstance(error_seen, NeedsPermission) and session is self.session:
                         self.message = note
                     question.suggestion = suggestion
                     question.tokens = tokens
@@ -475,3 +505,11 @@ class Meeting:
             self.finish_locked(t('Listening stopped.'))
             if self.unsaved:
                 self.persist_locked()
+        with self.opening:
+            pass  # If Meeting Transcriber was being opened, it is left as it was.
+
+
+def installed(agent):
+    """False if its program was moved or uninstalled after it was found."""
+    program = getattr(agent, 'executable', None)
+    return not program or not os.path.isabs(program) or os.path.isfile(program)
