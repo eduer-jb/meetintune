@@ -7,9 +7,9 @@ from collections import deque
 
 from . import system
 from .answer import NeedsPermission, Reply, cleaned, redact, shown
-from .context import Context
+from .context import Context, check_speech, clean_vocabulary
 from .export import filename, markdown
-from .i18n import N_, t
+from .i18n import N_, retold, t
 from .models import Catalog
 from .questions import QuestionFragments, extract_questions, lacks_a_subject
 from .whisper import plain
@@ -24,6 +24,7 @@ MISSING_CONTEXT = N_('The context of this session could not be opened: {folder}.
                      'If that folder is on a disk, connect it and try again; otherwise choose a folder and save the session.')
 NO_CONTEXT = N_('This session has no saved context: questions are detected but not answered. '
                 'Stop listening, choose a folder or "Web only", and save the session.')
+OTHER_SESSION = N_('Nothing was done: another tab opened a different session. Check the one on screen and try again.')
 
 
 # Shown until the sessions are saved, on top of any other message: what is new would be lost on closing.
@@ -59,6 +60,8 @@ class Meeting:
         self.source = 'meeting'
         self.message = ''
         self.last_text = ''
+        # Language and vocabulary of the form while the session has no saved context.
+        self.unsaved_speech = ('es', '')
         self.seconds = 0.0
         self.started = 0.0
         self.generation = 0
@@ -90,13 +93,13 @@ class Meeting:
         seconds = self.seconds
         if self.state == 'running':
             seconds += time.monotonic() - self.started
-        context = self.context.public() if self.context else None
+        context = self.context.stored() if self.context else None
         message = self.message or (self.missing_locked() if self.session.missing else '')
         return {'live': context is not None, 'context': context, 'state': self.state,
                 'generation': self.generation, 'seconds': seconds, 'input': self.source,
                 'processing': bool(self.reviewing.intersection(self.questions)),
                 'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), message))),
-                'questions': [self.questions[key].public() for key in reversed(self.questions)],
+                'questions': [{**question.public(), 'note': retold(question.note)} for question in reversed(self.questions.values())],
                 'session': self.session.id, 'name': self.session.name,
                 'sessions': [session.summary() for session in self.sessions.values()],
                 'agents': {key: agent.name for key, agent in self.agents.items()},
@@ -108,7 +111,11 @@ class Meeting:
 
     @property
     def language(self):
-        return self.context.language if self.context else 'es'
+        return self.context.language if self.context else self.unsaved_speech[0]
+
+    @property
+    def vocabulary(self):
+        return self.context.vocabulary if self.context else self.unsaved_speech[1]
 
     def detect_agents(self):
         """Looks for the agents again, to recognize one just installed without restarting the panel."""
@@ -155,8 +162,9 @@ class Meeting:
             return self.snapshot_locked()
 
     def save_context(self, workspace, agent=None, agent_session=None, vocabulary=None, language=None, sources=None,
-                     allow=None, reply=None, model=None):
+                     allow=None, reply=None, model=None, session_id=None):
         with self.lock:
+            self.require_session_locked(session_id)
             self.require_idle_locked()
             context = Context.from_values(workspace, agent_session, agent=agent, vocabulary=vocabulary,
                                           language=language, sources=sources, allow=allow, reply=reply, model=model)
@@ -248,6 +256,15 @@ class Meeting:
         if self.state != 'idle':
             raise ValueError(t('Stop listening before changing sessions.'))
 
+    def require_session(self, session_id):
+        with self.lock:
+            self.require_session_locked(session_id)
+
+    def require_session_locked(self, session_id):
+        """A tab names the session it shows: until its next check it does not know that another tab opened a different one."""
+        if session_id is not None and session_id != self.session.id:
+            raise ValueError(t(OTHER_SESSION))
+
     def activate_locked(self, session):
         self.session = session
         self.last_text = ''
@@ -279,8 +296,10 @@ class Meeting:
             return t(MISSING_CONTEXT, folder=folder)
         return t(NO_AGENT if self.context else NO_CONTEXT)
 
-    def command(self, action, source='meeting'):
+    def command(self, action, source='meeting', session_id=None, language=None, vocabulary=None):
+        check_speech(language, vocabulary)
         with self.lock:
+            self.require_session_locked(session_id)
             if action == 'start' and self.state != 'idle':
                 # Another tab started it: both would send what they hear.
                 raise ValueError(t('Listening is already on, maybe in another tab. Stop it before starting again.'))
@@ -289,6 +308,7 @@ class Meeting:
                     raise ValueError(self.missing_locked())
                 raise ValueError(t('Choose a folder and check that the agent is available in the terminal.'))
             if action == 'start' and self.state == 'idle':
+                self.unsaved_speech = (language or 'es', clean_vocabulary(vocabulary))
                 self.start_locked(source)
             elif action == 'pause' and self.state == 'running':
                 self.pause_locked(t('Analysis paused.'))

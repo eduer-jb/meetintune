@@ -223,6 +223,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                     action = values.get('action')
                     if action not in ('delete', 'open', 'ask') or type(values.get('id')) is not int:
                         raise ValueError(t('Invalid request.'))
+                    meeting.require_session(values.get('session'))
                     if action == 'open':
                         agent, context, question = meeting.follow_up(values['id'])
                         launch(agent.interactive(context), context.workspace,
@@ -251,7 +252,8 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                     source = values.get('source', 'meeting')
                     if action not in ('start', 'pause', 'resume', 'stop') or source not in ('meeting', 'microphone'):
                         raise ValueError(t('Invalid listening control.'))
-                    self.json_reply(meeting.command(action, source))
+                    self.json_reply(meeting.command(action, source, values.get('session'), values.get('language'),
+                                                    values.get('vocabulary')))
                 else:
                     self.send_error(404)
             except TypeError:
@@ -281,7 +283,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                 return meeting.save_context(values.get('workspace'), values.get('agent'), values.get('session'),
                                             values.get('vocabulary'), values.get('language'),
                                             values.get('sources'), values.get('allow'), values.get('reply'),
-                                            values.get('model'))
+                                            values.get('model'), values.get('id'))
             raise ValueError(t('Invalid request.'))
 
         def transcribe_audio(self, count):
@@ -290,8 +292,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             generation = number(self.headers.get('X-MeetInTune-Generation', '0'))
             meeting.check_microphone(generation)
             audio = self.rfile.read(count)
-            context = meeting.context
-            text = whisper.transcribe(audio, context.vocabulary if context else '', meeting.language)
+            text = whisper.transcribe(audio, meeting.vocabulary, meeting.language)
             result = meeting.accept_mic_text(generation, text)
             if log_phrases:
                 outcome = result['text'] or (t('waiting for the rest') if result['continuation'] else t('no question'))

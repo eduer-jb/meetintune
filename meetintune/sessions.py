@@ -132,7 +132,7 @@ class Session:
 
     def stored(self):
         return {'id': self.id, 'name': self.name, 'tokens': self.tokens,
-                'context': self.context.public() if self.context else self.missing,
+                'context': self.context.stored() if self.context else self.missing,
                 'questions': [question.stored() for question in self.questions.values()]}
 
     @classmethod

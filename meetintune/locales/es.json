@@ -82,6 +82,7 @@
   "The context of this session could not be opened: {folder}. Questions are detected but not answered. If that folder is on a disk, connect it and try again; otherwise choose a folder and save the session.": "No se pudo abrir el contexto de esta sesión: {folder}. Las preguntas se detectan, pero no se responden. Si esa carpeta está en un disco, conéctalo e inténtalo de nuevo; si no, elige una carpeta y guarda la sesión.",
   "This session has no saved context: questions are detected but not answered. Stop listening, choose a folder or \"Web only\", and save the session.": "Esta sesión no tiene contexto guardado: las preguntas se detectan pero no se responden. Detén la escucha, elige una carpeta o «Solo web», y guarda la sesión.",
   "Session {number}": "Sesión {number}",
+  "Nothing was done: another tab opened a different session. Check the one on screen and try again.": "No se hizo nada: otra pestaña abrió una sesión distinta. Revisa la que está en pantalla y vuelve a intentarlo.",
   "Stop listening before changing sessions.": "Detén la escucha antes de cambiar de sesión.",
   "The sessions could not be saved to disk. The panel keeps trying: do not close it.": "No se pudieron guardar las sesiones en el disco. El panel lo sigue intentando: no lo cierres.",
   "Waiting for new phrases from the transcript file.": "Esperando nuevas frases del archivo de transcripción.",
