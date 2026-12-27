@@ -205,14 +205,14 @@ section h2.title { font: 800 clamp(1.625rem, 3.2vw, 2.25rem)/1.15 var(--display)
     border: calc(2px / var(--zoom)) solid var(--signal); border-radius: calc(14px / var(--zoom)); box-shadow: 0 0 0 100vmax rgb(8 14 24 / .6); }
   .tour:has([value="all"]:checked) .tour-frame { opacity: 0; }
   /* Areas of the screenshots, in % of their size: measure them again when a screenshot changes. */
-  .tour:has([value="session"]:checked) { --left: 1.8%; --top: 1.8%; --width: 29.5%; --height: 65.6%; --zoom: 1.45; }
-  .tour:has([value="agent"]:checked) { --left: 1.8%; --top: 67.5%; --width: 29.5%; --height: 32.4%; --zoom: 2.2; }
-  .tour:has([value="meeting"]:checked) { --left: 32.4%; --top: 1.8%; --width: 65.8%; --height: 65.5%; --zoom: 1.45; }
-  .tour:has([value="answers"]:checked) { --left: 32.4%; --top: 67.5%; --width: 65.8%; --height: 32.4%; --zoom: 1.45; }
-  .tour:lang(es):has([value="session"]:checked) { --left: 1.8%; --top: 1.8%; --width: 29.5%; --height: 65.0%; }
-  .tour:lang(es):has([value="agent"]:checked) { --left: 1.8%; --top: 66.9%; --width: 29.5%; --height: 33.0%; }
-  .tour:lang(es):has([value="meeting"]:checked) { --left: 32.4%; --top: 1.8%; --width: 65.8%; --height: 66.8%; }
-  .tour:lang(es):has([value="answers"]:checked) { --left: 32.4%; --top: 68.9%; --width: 65.8%; --height: 31.0%; }
+  .tour:has([value="session"]:checked) { --left: 1.8%; --top: 1.7%; --width: 29.5%; --height: 62.6%; --zoom: 1.45; }
+  .tour:has([value="agent"]:checked) { --left: 1.8%; --top: 64.4%; --width: 29.5%; --height: 30.4%; --zoom: 2.2; }
+  .tour:has([value="meeting"]:checked) { --left: 32.4%; --top: 1.7%; --width: 65.8%; --height: 60.8%; --zoom: 1.45; }
+  .tour:has([value="answers"]:checked) { --left: 32.4%; --top: 62.6%; --width: 65.8%; --height: 37.3%; --zoom: 1.45; }
+  .tour:lang(es):has([value="session"]:checked) { --left: 1.8%; --top: 1.7%; --width: 29.5%; --height: 64.4%; }
+  .tour:lang(es):has([value="agent"]:checked) { --left: 1.8%; --top: 66.1%; --width: 29.5%; --height: 30.4%; }
+  .tour:lang(es):has([value="meeting"]:checked) { --left: 32.4%; --top: 1.7%; --width: 65.8%; --height: 60.8%; }
+  .tour:lang(es):has([value="answers"]:checked) { --left: 32.4%; --top: 62.6%; --width: 65.8%; --height: 37.3%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .tour-canvas { transition: transform .45s ease-out; }
