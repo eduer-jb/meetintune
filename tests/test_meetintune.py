@@ -1187,6 +1187,7 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual((folder.sources, web.workspace, web.public()['workspace'], web.projects()),
                          ('folder', empty.resolve(), '', []))
         self.assertIn('search the web', request_for(both, '¿Qué versión usa?'))
+        self.assertIn('Look first in the folder', request_for(both, '¿Qué versión usa?'))
         self.assertIn('cannot search the web', request_for(folder, '¿Qué versión usa?'))
         self.assertNotIn('folder', request_for(web, '¿Qué versión usa?').split('\n')[-1])
 

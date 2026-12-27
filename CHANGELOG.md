@@ -8,6 +8,7 @@ The first stable version.
 
 - **Each session can choose the model of its agent.** The panel lists the ones your account has, as the agent itself gives them, and goes before the model given in the terminal.
 - **Antigravity no longer searches the web with "Folder only".** Its own search was available in every query and its permission rules do not stop it. Now each query only has the tools for its sources.
+- **"Folder and web" looks in the folder first**, and searches the web only when the folder does not have the answer. Claude Code sometimes searched both at once, or searched to confirm what it had already found.
 - **Antigravity can search the web** too, with "Folder and web" or "Web only"; with the latter it cannot read files.
 - Antigravity says why it refused a query when it only wrote the reason among its errors, such as a model it does not know.
 - The information icon under the session form is round again.
