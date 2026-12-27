@@ -133,6 +133,99 @@ class AgentsTest(unittest.TestCase):
         self.assertEqual(OpenCode('opencode', 'acme/one').interactive(self.context),
                          ['opencode', 'mini', '--model', 'acme/one', '--prompt'])
 
+    # The programs
+
+    def test_an_answer_does_not_wait_for_a_program_left_behind(self):
+        # On Windows too: the child keeps the output of the agent open.
+        child = 'import time; time.sleep(6)'
+        agent = f'import subprocess, sys; subprocess.Popen([sys.executable, "-c", {child!r}]); print("¿Sí?", flush=True)'
+        began = time.monotonic()
+        with patch.dict('os.environ', {'PYTHONIOENCODING': 'utf-8'}):
+            run = system.run_agent([sys.executable, '-c', agent], stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual((run.stdout, run.returncode), ('¿Sí?\n', 0))
+        self.assertLess(time.monotonic() - began, 5)
+
+    @POSIX
+    def test_what_an_agent_leaves_running_ends_with_it(self):
+        pid = self.root / 'pid'
+        system.run_agent([self.script(f'sleep 30 >/dev/null 2>&1 &\necho $! > "{pid}"')], timeout=5)
+        self.wait_for(lambda: not alive(int(pid.read_text())))
+
+    def test_a_stopped_query_starts_no_other_agent(self):
+        query = system.Query()
+        query.stop()
+        with query, patch('subprocess.Popen') as popen, self.assertRaises(system.Stopped):
+            system.run_agent(['agent'])
+        popen.assert_not_called()
+        with patch('subprocess.Popen', side_effect=OSError), self.assertRaises(OSError):
+            system.run_agent(['agent'])  # Outside of it nothing changes.
+
+    def meeting(self, agent, *questions):
+        session = Session.new('One', self.context)
+        meeting = Meeting({'claude': agent}, [session])
+        self.addCleanup(meeting.close)
+        self.addCleanup(system.stop_agents)
+        meeting.command('start', 'microphone')
+        for question in questions:
+            meeting.inbox.append({'type': 'question', 'text': question})
+        return meeting
+
+    def running(self, folder):
+        return {path.name: int(path.read_text()) for path in folder.iterdir() if path.read_text().strip()}
+
+    @POSIX
+    def test_deleting_a_question_stops_its_agent_and_only_its_agent(self):
+        pids = self.root / 'pids'
+        pids.mkdir()
+        slow = self.script(f'sleep 30 &\necho $! > "{pids}/$1"\nwait')
+
+        class Slow:
+            name = 'Slow'
+
+            def ask(self, context, question):
+                system.run_agent([slow, question.split()[-1].strip('?')], timeout=30)
+
+        meeting = self.meeting(Slow(), '¿Cómo funciona la cola uno?', '¿Cómo funciona la cola dos?')
+        self.wait_for(lambda: len(self.running(pids)) == 2)
+        one = next(key for key, question in meeting.questions.items() if 'uno' in question.text)
+        meeting.delete_question(one)
+        meeting.inbox.append({'type': 'question', 'text': '¿Cómo funciona la cola tres?'})
+        self.wait_for(lambda: 'tres' in self.running(pids))  # Its turn is free.
+        started = self.running(pids)
+        self.wait_for(lambda: not alive(started['uno']))
+        self.assertTrue(alive(started['dos']) and alive(started['tres']))
+        self.assertEqual(sorted(question.status for question in meeting.questions.values()), ['processing', 'processing'])
+        # Deleting the session stops the others.
+        meeting.command('stop')
+        meeting.delete_session(meeting.session.id)
+        self.wait_for(lambda: not meeting.reviewing)
+        self.wait_for(lambda: not alive(started['dos']) and not alive(started['tres']))
+        self.assertEqual((meeting.queries, system.RUNNING), ({}, set()))
+
+    @POSIX
+    def test_deleting_a_question_that_is_ending_breaks_nothing(self):
+        quick = self.script('sleep .0$1')
+        asked = []
+
+        class Quick:
+            name = 'Quick'
+
+            def ask(self, context, question):
+                asked.append(question)
+                system.run_agent([quick, str(len(asked) % 4)], timeout=5)
+                return dict(question=question, answer='a', source='s', excerpt='')
+
+        meeting = self.meeting(Quick())
+        for number in range(12):
+            meeting.inbox.append({'type': 'question', 'text': f'¿Cómo funciona la cola {number}?'})
+            self.wait_for(lambda: len(asked) == number + 1)
+            time.sleep(.005 * (number % 6))
+            for key in list(meeting.questions):
+                meeting.delete_question(key)
+        self.wait_for(lambda: not meeting.reviewing)
+        self.assertTrue(meeting.worker.is_alive())
+        self.assertEqual((meeting.queries, len(meeting.questions), system.RUNNING), ({}, 0, set()))
+
 
 def alive(pid):
     try:

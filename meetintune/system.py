@@ -6,6 +6,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -32,6 +35,46 @@ def powershell_environment(environ=None):
 
 
 RUNNING = set()
+# Seconds the programs an agent leaves behind have to end on their own once it ended.
+LEFT_BEHIND = 1
+
+
+class Stopped(RuntimeError):
+    """The query was stopped on purpose: nobody is waiting for its answer."""
+
+
+class Query:
+    """What the agents started inside `with query:` belong to, so that another thread can stop them and only them."""
+
+    current = threading.local()
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.stopped, self.process = False, None
+
+    def __enter__(self):
+        self.current.query = self
+        return self
+
+    def __exit__(self, *_error):
+        self.current.query = None
+
+    def runs(self, process):
+        """Notes the agent to stop, or None if there is none; fails if the query was already stopped."""
+        with self.lock:
+            if self.stopped:
+                raise Stopped('The query was stopped')
+            self.process = process
+
+    def ended(self):
+        with self.lock:
+            self.process = None
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            if self.process:
+                stop_tree(self.process)
 
 
 def run_agent(command, given=None, stdin=None, cwd=None, timeout=None, env=None):
@@ -40,18 +83,46 @@ def run_agent(command, given=None, stdin=None, cwd=None, timeout=None, env=None)
     `subprocess.run` only stops the first program: an agent launched by a wrapper would keep spending in the background.
     """
     apart = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if NAME == 'windows' else {'start_new_session': True}
+    query = getattr(Query.current, 'query', None) or Query()
+    query.runs(None)
+    # To files without a name and not through pipes: a pipe only ends when every program the agent started closes it, and
+    # one left behind would hold back an answer that is already there.
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(command, stdin=stdin if given is None else subprocess.PIPE, stdout=output, stderr=errors,
+                              cwd=cwd, env=env, encoding='utf-8', errors='replace', **apart) as process:
+            RUNNING.add(process)
+            try:
+                query.runs(process)
+                process.communicate(given, timeout=timeout)
+                query.runs(None)
+            except BaseException:
+                stop_tree(process)
+                raise
+            finally:
+                RUNNING.discard(process)
+                query.ended()
+        stop_left_behind(process)
+        return subprocess.CompletedProcess(command, process.returncode, written(output), written(errors))
+
+
+def written(file):
+    file.seek(0)
     # A stray byte in the output does not lose the whole answer.
-    with subprocess.Popen(command, stdin=stdin if given is None else subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, cwd=cwd, env=env, encoding='utf-8', errors='replace', **apart) as process:
-        RUNNING.add(process)
-        try:
-            output, errors = process.communicate(given, timeout=timeout)
-        except BaseException:
-            stop_tree(process)
-            raise
-        finally:
-            RUNNING.discard(process)
-    return subprocess.CompletedProcess(command, process.returncode, output, errors)
+    return file.read().decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+
+
+def stop_left_behind(process):
+    """Stops what an agent that already ended left running in its group. Windows no longer knows who started it."""
+    if NAME == 'windows':
+        return
+    end = time.monotonic() + LEFT_BEHIND
+    try:
+        while time.monotonic() < end:
+            os.killpg(process.pid, 0)
+            time.sleep(.02)
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass  # Nothing is left.
 
 
 def stop_tree(process):
