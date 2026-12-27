@@ -1,4 +1,5 @@
 import argparse
+import errno
 import os
 import signal
 import subprocess
@@ -14,7 +15,7 @@ from .copilot import Copilot
 from .i18n import t
 from .meeting import Meeting
 from .opencode import OpenCode
-from .sessions import Session, SessionStore
+from .sessions import ProfileLock, Session, SessionStore
 from .system import access_key, find_program, open_url, stop_agents
 from .server import Entry, serve
 from .transcriber import Transcriber
@@ -49,6 +50,30 @@ def close_on_signals():
             signal.signal(number, close)
 
 
+def hold_sessions(browser):
+    """Reserves the saved sessions for this panel, or tells where they are already open and ends.
+
+    The browser opens at the address alone: one that has the access key gets in, and the page tells any other how to.
+    """
+    lock = ProfileLock()
+    try:
+        if lock.take():
+            return lock
+    except OSError as error:
+        print(t('The sessions could not be reserved for this panel: do not open another one with --profile at the same '
+                'time. {error}', error=error), file=sys.stderr, flush=True)
+        return lock
+    address = f'http://127.0.0.1:{lock.port}/' if lock.port else ''
+    print(t('Meet in Tune is already open with your saved sessions at {address}', address=address) if address else
+          t('Meet in Tune is already open with your saved sessions in another terminal.'))
+    print(t('This one was not opened: two panels would erase questions from each other. Use the one that is open, or '
+            'close it with Ctrl+C in its terminal and try again.'), flush=True)
+    if browser and address:
+        open_url(address)
+        sys.exit(0)
+    sys.exit(1)
+
+
 def main():
     in_utf8()
     # The terminal speaks the language of the system; the panel says its own on every request.
@@ -77,6 +102,7 @@ def main():
     options = parser.parse_args()
 
     store = SessionStore() if options.profile or options.setup else None
+    lock = hold_sessions(options.open) if store else None
     initial_message = ''
     sessions, active = [], None
     try:
@@ -130,15 +156,25 @@ def main():
                 return f'http://127.0.0.1:{server.server_port}/#entry={entry.code}'
 
             entry.announce = lambda: print(t('Link for another browser: {link}', link=link()), flush=True)
+            if lock:
+                lock.tell(server.server_port)
             print(t('Meet in Tune is available at {link}\nThe link gives your browser the access key of this computer and '
                     'works only once. Press Ctrl+C to close.', link=link()), flush=True)
-            if options.open:
-                open_url(link())
-            server.serve_forever()
+            try:
+                if options.open:
+                    open_url(link())
+                server.serve_forever()
+            finally:
+                if lock:
+                    lock.tell(None)  # Once the port is free, another program may take it: nobody is sent there.
     except KeyboardInterrupt:
         pass
     except (OSError, OverflowError) as error:  # OverflowError: a port above 65535.
-        parser.exit(1, t('The panel could not be opened on 127.0.0.1:{port}. {error}', port=options.port, error=error) + '\n')
+        reason = t('The panel could not be opened on 127.0.0.1:{port}. {error}', port=options.port, error=error)
+        if getattr(error, 'errno', None) == errno.EADDRINUSE:
+            reason += '\n' + t('That port is in use. If it is another Meet in Tune, use that one or close it first; if it is '
+                               'another program, choose another port with --port.')
+        parser.exit(1, reason + '\n')
     finally:
         meeting.close()
         stop_agents()

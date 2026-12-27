@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import time
 import uuid
@@ -14,6 +15,7 @@ from .system import SUPPORT
 
 SESSIONS = SUPPORT / 'sessions.json'
 PROFILE = SUPPORT / 'project.json'
+LOCK = SUPPORT / 'sessions.lock'
 STATUSES = ('detected', 'held', 'queued', 'processing', 'answered', 'no_answer', 'timeout', 'error')
 MAX_NAME = 80
 BOM = b'\xef\xbb\xbf'  # Some editors write it at the start of the file.
@@ -277,3 +279,61 @@ def private_folder(folder):
     folder.mkdir(parents=True, exist_ok=True)
     if folder.name == SUPPORT.name:
         folder.chmod(0o700)  # It holds questions and answers from meetings.
+
+
+class ProfileLock:
+    """Leaves the saved sessions to one panel at a time: each panel writes the whole file from its own memory.
+
+    The system frees the lock when the process ends, whatever the way: a file left behind locks nothing.
+    """
+
+    # Windows does not let another process read what is locked: the locked byte is far from the port of the panel.
+    PLACE = 1 << 20
+    WIDTH = 5
+
+    def __init__(self, path=LOCK):
+        self.path = path
+        self.handle = None
+        self.port = None  # That of the panel that has the lock, if it is known.
+
+    def take(self):
+        """Returns False if another panel has it. Raises OSError where nothing can be locked."""
+        private_folder(self.path.parent)
+        handle = open(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600), 'r+b', buffering=0)
+        try:
+            lock(handle, self.PLACE)
+        except (BlockingIOError, PermissionError):
+            written = handle.read(self.WIDTH).strip()
+            self.port = int(written) if written.isdigit() else None
+            handle.close()
+            return False
+        except OSError:
+            handle.close()
+            raise
+        self.handle = handle
+        self.tell(None)
+        return True
+
+    def tell(self, port):
+        """Writes where the panel is open, or that it is not open anymore."""
+        if self.handle:
+            self.handle.seek(0)
+            self.handle.write(f'{port or "":<{self.WIDTH}}'.encode())
+
+    def release(self):
+        if self.handle:
+            self.handle.close()
+            self.handle = None
+
+
+def lock(handle, place):
+    if os.name == 'nt':
+        import msvcrt
+        handle.seek(place)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        finally:
+            handle.seek(0)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
