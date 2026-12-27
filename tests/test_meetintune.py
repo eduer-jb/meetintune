@@ -1577,7 +1577,7 @@ class MeetInTuneTest(unittest.TestCase):
         stored.write_text('{"sessions": [{"name": 3}]}')
         with self.assertRaisesRegex(ValueError, 'A copy was left in sessions.unreadable-'):
             SessionStore(stored, self.root / 'project.json').read()
-        self.assertEqual(len(list(self.root.glob('sessions.unreadable-*.json'))), 1)
+        self.assertEqual(len(list(self.root.glob('sessions.unreadable-*.json'))), 2)  # One of each file.
 
         # The folders of settings and keys ask for "Broad folder"; the link check sees a link just created.
         home = (self.root / 'casa').resolve()

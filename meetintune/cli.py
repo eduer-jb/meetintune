@@ -82,6 +82,7 @@ def main():
     try:
         if store:
             sessions, active = store.read()
+            initial_message = store.notice
         if options.workspace:
             context = Context.from_values(options.workspace, options.session, agent=options.agent)
             # Same folder, conversation and agent: the saved vocabulary, language or permissions do not make it another one.
