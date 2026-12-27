@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 
-from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, redact, reply_from, request_for, spent
+from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, cleaned, count, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, claude_models
 from .system import run_agent
@@ -69,17 +69,22 @@ class Claude:
                         cwd=context.workspace, timeout=TIMEOUT, env=environment())
         response = tokens = None
         try:
-            response = json.loads(run.stdout)
+            try:
+                response = json.loads(run.stdout)
+            except ValueError:  # It failed before writing its result: the reason is among its errors.
+                raise ValueError(reason_from(run) or cleaned(' '.join(run.stdout.split()))[:200]) from None
             tokens = read_tokens(response)
             if run.returncode or response.get('is_error'):
                 # With an error, `result` says it in words: an expired login, the usage limit.
-                raise ValueError(redact(str(response.get('result') or ''))[:200] or reason_from(run) or t('Invalid result'))
-            return reply_from(response['structured_output'], question, tokens)
+                raise ValueError(cleaned(response.get('result') or '')[:200] or reason_from(run))
+            output = response.get('structured_output')
+            # Without it, the answer may still be in the text of the result.
+            return reply_from(output if isinstance(output, dict) else parse_object(str(response.get('result') or '')), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             reason = response.get('subtype') if isinstance(response, dict) else None
             raise AgentError(t('Claude Code did not answer correctly ({reason}, code {code}, {error}). '
                                'Check its login, the model and the selected context.', reason=reason or t('invalid output'),
-                               code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+                               code=run.returncode, error=explained(error)), tokens) from error
 
 
 def read_tokens(response):

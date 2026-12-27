@@ -133,6 +133,92 @@ class AgentsTest(unittest.TestCase):
         self.assertEqual(OpenCode('opencode', 'acme/one').interactive(self.context),
                          ['opencode', 'mini', '--model', 'acme/one', '--prompt'])
 
+    # What each agent receives
+
+    def test_a_query_leaves_no_conversation_and_no_keys_to_its_commands(self):
+        with patch('meetintune.claude.run_agent', return_value=ended(json.dumps({'structured_output': ANSWER}))) as call:
+            Claude('claude').ask(self.context, 'q')
+        self.assertIn('--no-session-persistence', call.call_args.args[0])
+        with patch('meetintune.codex.run_agent', return_value=ended()) as call, self.assertRaises(AgentError):
+            Codex('codex').ask(self.context, 'q')
+        command = call.call_args.args[0]
+        self.assertEqual(command[command.index('shell_environment_policy.inherit="core"') - 1], '-c')
+
+    # What each agent answers
+
+    def test_a_half_character_of_an_agent_can_be_saved(self):
+        broken = json.loads('{"show": true, "question": "q", "answer": "cut \\ud83d", "source": ["a.py:1", "b.py:2"], "excerpt": "ok \\ud83d\\ude00"}')
+        answer = reply_from(broken, 'q', None).answer
+        json.dumps(answer, ensure_ascii=False).encode('utf-8')
+        self.assertEqual((answer['answer'], answer['excerpt'], answer['source']), ('cut \ufffd', 'ok \U0001f600', 'a.py:1, b.py:2'))
+        self.assertEqual(reply_from({'show': False, 'question': 'x \udc00'}, 'q', None).question, 'x \ufffd')
+        self.assertEqual(cleaned('bad \ud83d'), 'bad \ufffd')
+
+    def test_hides_a_credential_before_cutting_the_text(self):
+        key = 'AKIA' + 'IOSFODNN7EXAMPLE'
+        long = 'x' * 1984 + ' ' + key
+        answer = reply_from({**ANSWER, 'excerpt': long}, 'q', None).answer
+        excerpt = shown(answer, self.context)['excerpt']
+        self.assertNotIn('AKIA', excerpt)
+        self.assertLessEqual(len(excerpt), 2000)
+        self.assertEqual(shown(answer, Context.from_values(self.root, allow=['secrets']))['excerpt'], long[:2000])
+        self.assertNotIn('AKIA', reply_from({'show': False, 'question': 'x' * 1490 + ' ' + key}, 'q', None).question)
+        quota = json.dumps({'event': 'result', 'result': {'status': 'ERROR', 'error': 'quota ' + 'x' * 185 + ' ' + key}})
+        self.assertNotIn('AKIA', self.failure('antigravity', Antigravity('agy'), ended(quota)))
+
+    def test_the_card_says_why_an_agent_failed_and_not_the_error_of_python(self):
+        lost = 'No conversation found with session ID: x'
+        self.assertIn(lost, self.failure('claude', Claude('claude'), ended('', lost + '\n', 1)))
+        self.assertIn('Please log in', self.failure('claude', Claude('claude'), ended('Please log in\n', '', 1)))
+        event = json.dumps({'type': 'error', 'error': {'name': 'X', 'data': {'message': 'Rate limit exceeded'}}})
+        node = "/x/cli.js:10\n    throw new TypeError('no');\n    ^\n\nTypeError: no route\n    at main\n\nNode.js v22.11.0\n"
+        for name, agent in (('copilot', Copilot('copilot')), ('opencode', OpenCode('opencode'))):
+            self.assertIn('Rate limit exceeded', self.failure(name, agent, ended(event, 'a notice')))
+            self.assertIn('TypeError: no route', self.failure(name, agent, ended('', node, 1)))
+        self.assertNotIn('a notice', self.failure('codex', Codex('codex'), ended('', 'a notice')))
+        self.assertIn('stream disconnected', self.failure('codex', Codex('codex'), ended('', 'ERROR: stream disconnected\nbye')))
+        for said in (self.failure('claude', Claude('claude'), ended(json.dumps({'subtype': 'success'}))),
+                     self.failure('claude', Claude('claude'), ended('garbage')),
+                     self.failure('codex', Codex('codex'), ended()),
+                     self.failure('copilot', Copilot('copilot'), ended()),
+                     self.failure('antigravity', Antigravity('agy'), ended(from_antigravity({'status': 'SUCCESS'})))):
+            self.assertNotRegex(said, r'\w+Error\b|Errno|Expecting|structured_output')
+
+    def test_uses_the_answer_claude_left_in_its_text(self):
+        reply = self.ask('claude', Claude('claude'), ended(json.dumps({'subtype': 'success', 'result': json.dumps(ANSWER)})))
+        self.assertEqual(reply.answer['answer'], 'a')
+
+    def test_reads_the_answer_of_codex_in_utf_8_whatever_the_system_uses(self):
+        def run(command, **_options):
+            Path(command[command.index('-o') + 1]).write_bytes(json.dumps({**ANSWER, 'answer': 'Sí'}, ensure_ascii=False).encode('utf-8'))
+            return ended()
+
+        read = Path.read_text
+        with patch('meetintune.codex.run_agent', side_effect=run), \
+                patch.object(Path, 'read_text', lambda path, encoding=None, errors=None: read(path, encoding or 'latin-1', errors)):
+            self.assertEqual(Codex('codex').ask(self.context, 'q').answer['answer'], 'Sí')
+
+    def test_the_search_for_antigravity_finds_words_with_accents(self):
+        folder = self.root / 'project'
+        folder.mkdir()
+        (folder / 'pagos.md').write_text('# Pagos\nEl número máximo de créditos por página es 40.\n', encoding='utf-8')
+        (folder / 'configuración.md').write_text('nada', encoding='utf-8')
+        for number in range(3):
+            (folder / f'otro{number}.md').write_text('nada')
+        found = related(folder, '¿Cuál es el número de créditos por página?').splitlines()
+        self.assertEqual(found[:2], ['pagos.md', '  2: El número máximo de créditos por página es 40.'])
+        self.assertIn('configuraci', related(folder, '¿Dónde está la configuracion?').splitlines()[0])
+
+    def test_a_terminal_that_does_not_open_leaves_no_question_behind(self):
+        before = set(Path(tempfile.gettempdir()).glob('meetintune-follow-*'))
+
+        def fails(_script):
+            raise OSError('no terminal')
+
+        with self.assertRaisesRegex(RuntimeError, 'terminal could not be opened'):
+            launch(['claude'], self.root, 'private', fails, 'linux')
+        self.assertEqual(set(Path(tempfile.gettempdir()).glob('meetintune-follow-*')) - before, set())
+
     # The programs
 
     def test_an_answer_does_not_wait_for_a_program_left_behind(self):
