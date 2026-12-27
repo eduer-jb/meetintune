@@ -1,12 +1,13 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 from .context import escaping_link, repository
-from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, instructions_for, parse_object, reason_from, reply_from, request_for, spent
+from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
@@ -21,17 +22,27 @@ DENIED = ('edit', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'genera
 LOCAL = ('read', 'glob', 'grep', 'list')
 # OpenCode searches through another company, and without one it stops to ask which: this one needs no account.
 SEARCH = {'provider': 'exa'}
-CONFIG = Path.home() / '.config/opencode'
+# OpenCode loads both, in this order: the second one wins.
+SETTINGS = ('opencode.json', 'opencode.jsonc')
 # The context folder may bring its own `opencode.json` and plugins in `.opencode/`, which OpenCode
 # would run on start, before applying any rule. A query loads nothing from the folder.
 # OpenCode looks at the new name of the variable first and then at the old one: both are set.
 WITHOUT_PROJECT_SETTINGS = {'OPENCODE_CONFIG_PROJECT_DISABLE': '1', 'OPENCODE_DISABLE_PROJECT_CONFIG': '1'}
 # Variables that would replace the read-only settings with others.
 OVERRIDES = ('OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT', 'OPENCODE_CLI_CONFIG_CONTENT', 'OPENCODE_CONFIG_DIR')
-# What adds tools of the person to OpenCode. OpenCode runs them without asking, so a query only has them with the
-# "Hooks and MCP servers" permission of the session.
-EXTENSION_KEYS = ('mcp', 'plugin')
-EXTENSION_FOLDERS = ('plugin', 'plugins')
+# What makes OpenCode run programs of the person. It runs them without asking, so a query only has them with the
+# "Hooks and MCP servers" permission of the session. `plugin` is the earlier name of `plugins`.
+EXTENSION_KEYS = ('mcp', 'plugin', 'plugins', 'lsp', 'formatter')
+EXTENSION_ENTRIES = ('plugin', 'plugins', 'cli.json', 'tui.json')
+# The same as a policy, for the ones that do not come from the files of the person, as those of an organization.
+WITHOUT_EXTENSIONS = [{'action': action, 'resource': '*', 'effect': 'deny'} for action in ('plugin.use', 'mcp.use')]
+
+
+def config_folder(environ=None):
+    """Where OpenCode keeps the global settings of the person, on every system."""
+    environ = os.environ if environ is None else environ
+    own = environ.get('OPENCODE_CONFIG_DIR')
+    return Path(own) if own else Path(environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'opencode'
 
 
 def environment(home, inherited=None):
@@ -41,15 +52,17 @@ def environment(home, inherited=None):
     return {**kept, 'XDG_CONFIG_HOME': home, **WITHOUT_PROJECT_SETTINGS}
 
 
-def read_only(settings, sources='folder'):
+def read_only(settings, sources='folder', extensions=False):
     denied = [action for action in DENIED if action != 'websearch' or sources == 'folder'] + [*(LOCAL if sources == 'web' else ())]
     rules = [{'action': action, 'resource': '*', 'effect': 'deny'} for action in denied]
     policies = [{'action': 'tool.use', 'resource': f'{action}:*', 'effect': 'deny'} for action in denied]
     if sources != 'folder':
         rules.append({'action': 'websearch', 'resource': '*', 'effect': 'allow'})
         settings = {'websearch': SEARCH, **settings}
-    return {**settings, 'permissions': [*settings.get('permissions', []), *rules],
-            'policies': [*settings.get('policies', []), *policies]}
+    own = {key: settings[key] if isinstance(settings.get(key), list) else [] for key in ('permissions', 'policies')}
+    # Its automations run prompts and commands on a timer: a query does not start the ones that are due.
+    return {**settings, 'automations': False, 'permissions': [*own['permissions'], *rules],
+            'policies': [*own['policies'], *policies, *([] if extensions else WITHOUT_EXTENSIONS)]}
 
 
 # A quoted text, a comment, or a comma before closing: what OpenCode accepts and JSON does not.
@@ -61,26 +74,51 @@ def without_comments(text):
     return JSONC.sub(lambda found: found.group(0) if found.group(0).startswith('"') else '', text)
 
 
-def prepare(home, source=CONFIG, extensions=False, sources='folder'):
+def bring(entry, target):
+    """Leaves a file or folder of the settings of the person in the ones of the query."""
+    try:
+        target.symlink_to(entry, target_is_directory=entry.is_dir())
+    except OSError:  # Windows only lets some accounts create links; the copy goes away with the folder.
+        try:
+            if entry.is_dir():
+                shutil.copytree(entry, target, copy_function=shutil.copyfile)
+            else:
+                shutil.copyfile(entry, target)
+        except OSError:
+            pass  # One unreadable entry does not take the rest away.
+
+
+def prepare(home, source=None, extensions=False, sources='folder'):
     """Leaves in `home` the settings of the user (providers, model) with the read-only rules.
 
-    Their MCP servers and plugins come along only with `extensions`.
+    Their MCP servers, plugins and other programs come along only with `extensions`.
     """
+    source = config_folder() if source is None else source
     folder = Path(home) / 'opencode'
     folder.mkdir()
-    settings = {}
     try:
-        for entry in source.iterdir():
-            if entry.name not in ('opencode.json', 'opencode.jsonc') and (extensions or entry.name not in EXTENSION_FOLDERS):
-                (folder / entry.name).symlink_to(entry)
-        written = next(file for file in (source / 'opencode.json', source / 'opencode.jsonc') if file.is_file())
-        settings = json.loads(without_comments(written.read_text()))
-    except (OSError, ValueError, StopIteration):
-        pass  # Without readable global settings, the query uses the OpenCode defaults.
-    settings = settings if isinstance(settings, dict) else {}
-    if not extensions:
-        settings = {key: value for key, value in settings.items() if key not in EXTENSION_KEYS}
-    (folder / 'opencode.json').write_text(json.dumps(read_only(settings, sources)))
+        entries = list(source.iterdir())
+    except OSError:
+        entries = []  # Without readable global settings, the query uses the OpenCode defaults.
+    # In lower case: on macOS and Windows `Plugins` is also the folder OpenCode looks for.
+    left_out = SETTINGS if extensions else (*SETTINGS, *EXTENSION_ENTRIES)
+    for entry in entries:
+        if entry.name.lower() not in left_out:
+            bring(entry, folder / entry.name)
+    found = []
+    for name in SETTINGS:
+        try:
+            settings = json.loads(without_comments((source / name).read_text(encoding='utf-8-sig')))
+        except (OSError, ValueError):
+            continue
+        if isinstance(settings, dict):
+            found.append(settings if extensions else {key: value for key, value in settings.items() if key not in EXTENSION_KEYS})
+    search = [settings['websearch'] for settings in found if 'websearch' in settings]
+    if search:  # The one chosen in a file is not replaced by the default one of the other.
+        found = [{**settings, 'websearch': search[-1]} for settings in found]
+    # One file for each: OpenCode puts them together its own way.
+    for name, settings in zip(SETTINGS, found or [{}]):
+        (folder / name).write_text(json.dumps(read_only(settings, sources, extensions)), encoding='utf-8')
 
 
 class OpenCode:
@@ -104,11 +142,9 @@ class OpenCode:
 
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
-        command = [self.executable]
         model = context.model or self.model
-        if model:
-            command.extend(['--model', model])
-        return command + ['--prompt']
+        # Only its minimal interface takes a model.
+        return [self.executable, *(['mini', '--model', model] if model else []), '--prompt']
 
     def ask(self, context, question):
         # OpenCode compares the written path and not its target: a link inside the folder lets it read outside.
@@ -131,13 +167,13 @@ class OpenCode:
                             cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
         text, tokens = read_events(run.stdout)
         try:
-            if run.returncode:
-                raise ValueError(reason_from(run) or t('Invalid result'))
+            if run.returncode or not text:
+                raise ValueError(reason_from(run))
             return reply_from(parse_object(text), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('OpenCode did not answer correctly (code {code}, {error}). '
                                'Check its provider with `opencode auth login`, the model and the selected context.',
-                               code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+                               code=run.returncode, error=explained(error)), tokens) from error
 
 
 def read_events(events):
