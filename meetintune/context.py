@@ -159,6 +159,17 @@ def beyond_a_project(path, home):
                for folder in SYSTEM)
 
 
+def check_speech(language, vocabulary):
+    if vocabulary is not None and not isinstance(vocabulary, str):
+        raise ValueError(t('Write the vocabulary as text, with the terms separated by commas.'))
+    if language is not None and language not in LANGUAGES:
+        raise ValueError(t('Choose Spanish, English or automatic as the language.'))
+
+
+def clean_vocabulary(vocabulary):
+    return ' '.join(readable(vocabulary or '').split())[:MAX_VOCABULARY]
+
+
 @dataclass(frozen=True)
 class Context:
     workspace: Path
@@ -172,6 +183,8 @@ class Context:
     reply: str = 'same'
     # Model of the agent; empty, the one given in the terminal or the default of the agent.
     model: str = ''
+    # With "Web only", the folder the form gets back on leaving it. It is only kept: no agent receives it.
+    resting: str = ''
 
     @classmethod
     def from_values(cls, workspace, session=None, name=None, agent=None, vocabulary=None, language=None,
@@ -183,11 +196,12 @@ class Context:
         allow = tuple(key for key in PERMISSIONS if key in (allow or ()))
         if sources is not None and sources not in SOURCES:
             raise ValueError(t('Choose where the answer comes from: the folder, the folder and the web, or the web only.'))
-        sources = sources or SOURCES[0]
+        sources, resting = sources or SOURCES[0], ''
         if sources == 'web':
             if session:
                 raise ValueError(t('A linked conversation needs a context folder.'))
             empty.mkdir(parents=True, exist_ok=True)
+            resting = str(workspace).strip() if isinstance(workspace, (str, Path)) else ''
             workspace, name = empty, 'web'
         if not isinstance(workspace, (str, Path)) or not str(workspace).strip():
             raise ValueError(t('Choose a context folder.'))
@@ -212,19 +226,19 @@ class Context:
             raise ValueError(t('Write the name of the model as the agent gives it.'))
         if agent is not None and agent not in AGENTS:
             raise ValueError(t('Choose one of the agents in the panel.'))
-        if vocabulary is not None and not isinstance(vocabulary, str):
-            raise ValueError(t('Write the vocabulary as text, with the terms separated by commas.'))
-        if language is not None and language not in LANGUAGES:
-            raise ValueError(t('Choose Spanish, English or automatic as the language.'))
+        check_speech(language, vocabulary)
         session_name = readable(session.strip()) if session else ''
-        terms = ' '.join(readable(vocabulary or '').split())[:MAX_VOCABULARY]
-        return cls(path, session_name or None, name or path.name, agent or AGENTS[0], terms, language or LANGUAGES[0], sources, allow,
-                   reply or REPLIES[0], model or '')
+        return cls(path, session_name or None, name or path.name, agent or AGENTS[0], clean_vocabulary(vocabulary),
+                   language or LANGUAGES[0], sources, allow, reply or REPLIES[0], model or '', resting)
 
     def public(self):
         return {'workspace': '' if self.sources == 'web' else str(self.workspace), 'session': self.session or '',
                 'project': self.name, 'agent': self.agent, 'vocabulary': self.vocabulary, 'language': self.language,
                 'sources': self.sources, 'allow': list(self.allow), 'reply': self.reply, 'model': self.model}
+
+    def stored(self):
+        """What the form and the disk keep: `public()`, which tells whether two answers share a context, plus the folder at rest."""
+        return {**self.public(), 'workspace': self.resting} if self.sources == 'web' else self.public()
 
     @property
     def translates(self):
