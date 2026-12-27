@@ -1,9 +1,11 @@
 import json
 import subprocess
+import tempfile
 
-from .answer import INSTRUCTIONS, SCHEMA, TIMEOUT, AgentError, count, reply_from, request_for, spent
+from .answer import INSTRUCTIONS, SCHEMA, TIMEOUT, AgentError, count, reason_from, reply_from, request_for, spent
 from .context import needs_extensions
 from .i18n import t
+from .models import LIST_TIMEOUT, lines_of, option
 from .search import related
 from .system import run_agent
 
@@ -30,11 +32,18 @@ class Antigravity:
         self.executable = executable
         self.model = model
 
+    def models(self, extensions=False):
+        with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            run = run_agent([self.executable, 'models'], stdin=subprocess.DEVNULL, cwd=empty, timeout=LIST_TIMEOUT)
+        # `identifier<TAB>name`: a line without the tab is a message, not a model.
+        return [option(*(part.strip() for part in line.split('\t')[:2])) for line in lines_of(run) if '\t' in line]
+
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
         command = [self.executable]
-        if self.model:
-            command.extend(['--model', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         return command + ['--prompt-interactive']
 
     def ask(self, context, question):
@@ -46,13 +55,17 @@ class Antigravity:
         command = [self.executable, '--print', prompt, '--settings', json.dumps(READ_ONLY),
                    '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
                    '--print-timeout', f'{TIMEOUT - 10}s']
-        if self.model:
-            command.extend(['--model', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         # With the input closed the agent waits for nothing from the panel.
         run = run_agent(command, stdin=subprocess.DEVNULL,
                         cwd=context.workspace, timeout=TIMEOUT)
         response = tokens = None
         try:
+            if run.returncode and not run.stdout.strip():
+                # A model it does not know ends the query with the reason only among its errors.
+                raise ValueError(reason_from(run) or t('Invalid result'))
             response = json.loads(run.stdout)
             tokens = read_tokens(response)
             if run.returncode or response.get('status') != 'SUCCESS':
@@ -68,7 +81,7 @@ class Antigravity:
             # No answer and a correct status: the agent asked for a permission the query does not grant.
             reason = t('it asked for a permission the query does not grant') if status == 'SUCCESS' else status or t('invalid output')
             raise AgentError(t('Antigravity did not answer correctly ({reason}, code {code}, {error}). '
-                               'Check its login with `agy login` and the selected context.',
+                               'Check its login with `agy login`, the model and the selected context.',
                                reason=reason, code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
 
 

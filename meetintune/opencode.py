@@ -8,6 +8,7 @@ from pathlib import Path
 from .context import escaping_link, repository
 from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
+from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
 
 
@@ -92,11 +93,21 @@ class OpenCode:
         self.executable = executable
         self.model = model
 
+    def models(self, extensions=False):
+        with tempfile.TemporaryDirectory(prefix='meetintune-opencode-') as home:
+            # With the settings of a query, so it lists the providers the query will have.
+            prepare(home, extensions=extensions)
+            run = run_agent([self.executable, 'models', '--standalone'], stdin=subprocess.DEVNULL,
+                            cwd=home, timeout=LIST_TIMEOUT, env=environment(home))
+        # `provider/model`: any other line is a message, not a model.
+        return [option(line) for line in lines_of(run) if re.fullmatch(r'[^\s/]+/\S+', line)]
+
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
         command = [self.executable]
-        if self.model:
-            command.extend(['--model', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         return command + ['--prompt']
 
     def ask(self, context, question):
@@ -112,8 +123,9 @@ class OpenCode:
             prepare(home, extensions='extensions' in context.allow, sources=context.sources)
             # --standalone: the background service of OpenCode would not see these settings.
             command = [self.executable, 'run', '--standalone', '--format', 'json', '--archived']
-            if self.model:
-                command.extend(['--model', self.model])
+            model = context.model or self.model
+            if model:
+                command.extend(['--model', model])
             command.append(f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}')
             run = run_agent(command, stdin=subprocess.DEVNULL,
                             cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
@@ -124,7 +136,7 @@ class OpenCode:
             return reply_from(parse_object(text), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('OpenCode did not answer correctly (code {code}, {error}). '
-                               'Check its provider with `opencode auth login` and the selected context.',
+                               'Check its provider with `opencode auth login`, the model and the selected context.',
                                code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
 
 

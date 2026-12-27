@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 from .answer import AS_JSON, TIMEOUT, AgentError, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .context import needs_extensions
 from .i18n import t
+from .models import LIST_TIMEOUT, lines_of, option
 from .system import run_agent
 
 
@@ -33,11 +35,37 @@ class Copilot:
         self.executable = executable
         self.model = model
 
+    def models(self, extensions=False):
+        # The help of Copilot names every model there is; those of the account only come with a new conversation of its
+        # protocol for editors. It opens in a temporary home, without the MCP servers of the person, and nothing is asked.
+        with tempfile.TemporaryDirectory(prefix='meetintune-copilot-') as home:
+            source = Path(os.environ.get('COPILOT_HOME') or Path.home() / '.copilot').absolute()
+            for name in ('config.json', 'providers.json'):  # The account and the providers of the person.
+                if (source / name).is_file():
+                    try:
+                        (Path(home) / name).symlink_to(source / name)
+                    except OSError:  # Windows only lets some accounts create links; the copy goes away with the folder.
+                        shutil.copyfile(source / name, Path(home) / name)
+            empty = Path(home) / 'empty'
+            empty.mkdir()
+            messages = [{'id': 1, 'method': 'initialize', 'params': {'protocolVersion': 1, 'clientCapabilities': {}}},
+                        {'id': 2, 'method': 'session/new', 'params': {'cwd': str(empty), 'mcpServers': []}}]
+            run = run_agent([self.executable, '--acp', '--no-auto-update', '--disable-builtin-mcps'],
+                            given=''.join(json.dumps({'jsonrpc': '2.0', **message}) + '\n' for message in messages),
+                            cwd=empty, timeout=LIST_TIMEOUT, env={**os.environ, 'COPILOT_HOME': home})
+        for line in lines_of(run):
+            event = json.loads(line)
+            if event.get('id') == 2:
+                return [option(model['modelId'], model.get('name')) for model in event['result']['models']['availableModels']
+                        if (model.get('_meta') or {}).get('copilotEnablement', 'enabled') == 'enabled']
+        raise ValueError('Copilot did not give its models')
+
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
         command = [self.executable]
-        if self.model:
-            command.extend(['--model', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         return command + ['--interactive']
 
     def ask(self, context, question):
@@ -50,8 +78,9 @@ class Copilot:
             command = [self.executable, '--prompt', f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}',
                        *READ_ONLY, *(NOT_READING if 'extensions' in context.allow else READING), '--output-format', 'json', '--stream', 'off', '--no-auto-update',
                        '--usage-output-file', str(usage)]
-            if self.model:
-                command.extend(['--model', self.model])
+            model = context.model or self.model
+            if model:
+                command.extend(['--model', model])
             run = run_agent(command, stdin=subprocess.DEVNULL,
                             cwd=context.workspace, timeout=TIMEOUT, env=environment)
             tokens = read_tokens(usage)
@@ -61,7 +90,7 @@ class Copilot:
             return reply_from(parse_object(final_message(run.stdout)), question, tokens)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AgentError(t('Copilot did not answer correctly (code {code}, {error}). '
-                               'Check its login with `copilot login` and the selected context.',
+                               'Check its login with `copilot login`, the model and the selected context.',
                                code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
 
 

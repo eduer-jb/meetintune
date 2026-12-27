@@ -4,6 +4,8 @@ Versions follow [SemVer](https://semver.org/). While it is 0.x, a minor version 
 
 ## Unreleased
 
+- **Each session can choose the model of its agent.** The panel lists the ones your account has, as the agent itself gives them, and goes before the model given in the terminal.
+- Antigravity says why it refused a query when it only wrote the reason among its errors, such as a model it does not know.
 - The information icon under the session form is round again.
 - A sessions file that cannot be read is never saved over: a copy is set aside even when its text is damaged, and if no copy can be made the file stays as it was.
 - A session whose folder is missing for a while, such as one on an external disk, keeps its context and opens it again when the folder is back.

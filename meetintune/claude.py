@@ -1,8 +1,10 @@
 import json
 import os
+import tempfile
 
 from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, instructions_for, reason_from, redact, reply_from, request_for, spent
 from .i18n import t
+from .models import LIST_TIMEOUT, claude_models
 from .system import run_agent
 
 
@@ -14,6 +16,10 @@ TOOLS = {'folder': 'Read,Glob,Grep', 'both': 'Read,Glob,Grep,WebSearch', 'web': 
 NO_SECRET_FILES = json.dumps({'permissions': {'deny': [f'Read({pattern})' for pattern in SECRET_FILES]}})
 
 
+def environment():
+    return {name: value for name, value in os.environ.items() if name != 'CLAUDECODE'}
+
+
 class Claude:
     name = 'Claude Code'
     web = True
@@ -22,6 +28,15 @@ class Claude:
         self.executable = executable
         self.model = model
 
+    def models(self, extensions=False):
+        # There is no command for the list: this is the first message of the Agent SDK, with no question behind it.
+        command = [self.executable, '-p', '--no-session-persistence', '--restricted', '--strict-mcp-config', '--tools', '',
+                   '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
+        request = {'type': 'control_request', 'request_id': '1', 'request': {'subtype': 'initialize'}}
+        with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            run = run_agent(command, given=json.dumps(request) + '\n', cwd=empty, timeout=LIST_TIMEOUT, env=environment())
+        return claude_models(run.stdout)
+
     def interactive(self, context):
         """Command that opens a conversation to follow up on a question; the opening message goes last."""
         # The first message carries text from the meeting: the conversation asks for approval of each action, even
@@ -29,8 +44,9 @@ class Claude:
         command = [self.executable, '--permission-mode', 'default']
         if context.session:
             command.extend(['--resume', context.session, '--fork-session'])
-        if self.model:
-            command.extend(['--model', self.model])
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         return command
 
     def ask(self, context, question):
@@ -46,12 +62,11 @@ class Claude:
             command.append('--allowedTools=WebSearch')
         if context.session:
             command.extend(['--resume', context.session, '--fork-session'])
-        if self.model:
-            command.extend(['--model', self.model])
-        env = os.environ.copy()
-        env.pop('CLAUDECODE', None)
+        model = context.model or self.model
+        if model:
+            command.extend(['--model', model])
         run = run_agent(command, given=request_for(context, question),
-                        cwd=context.workspace, timeout=TIMEOUT, env=env)
+                        cwd=context.workspace, timeout=TIMEOUT, env=environment())
         response = tokens = None
         try:
             response = json.loads(run.stdout)
@@ -63,7 +78,7 @@ class Claude:
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             reason = response.get('subtype') if isinstance(response, dict) else None
             raise AgentError(t('Claude Code did not answer correctly ({reason}, code {code}, {error}). '
-                               'Check its login and the selected context.', reason=reason or t('invalid output'),
+                               'Check its login, the model and the selected context.', reason=reason or t('invalid output'),
                                code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
 
 
