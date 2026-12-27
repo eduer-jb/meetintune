@@ -13,20 +13,20 @@
 
 # Meet in Tune
 
-A local panel that listens to a meeting, detects the questions and answers them in seconds with the agent you already use: Claude Code, Codex, Antigravity, Copilot or OpenCode. The answer comes from your project folder, from the web or from both, and always cites its source.
+A local panel that listens to a meeting, detects the questions and answers them in seconds with the agent you already use: Claude Code, Codex, Antigravity, Copilot or OpenCode. The answer comes from your project folder, from the web or from both, and each answer cites its source.
 
-<p align="center"><img src="docs/screenshots/panel.png" alt="The Meet in Tune panel with a session, its sources, the chosen agent and the answers" width="900"></p>
+<p align="center"><img src="docs/screenshots/panel.png" alt="The Meet in Tune panel listening to a meeting. Left: sessions, where the answer comes from, the folder, the agent and its model. Right: the audio signal and a question answered with its file and line." width="760"><br><sub>Left, what you set up: session, sources, folder, agent and model. Right, the meeting being heard and the answers. The settings are dimmed while it listens.</sub></p>
 
 - **The audio does not leave your machine.** It is transcribed locally with Whisper or Parakeet; the agent only receives the text of the question.
 - **The agents only read.** Each query runs in the agent's read-only mode: it cannot write or change anything. How far each agent can read, and what each one can still do, is in [SECURITY.md](SECURITY.md).
 - **Spanish and English.** The meeting language is chosen per session, or detected automatically; the reply language is chosen separately. The panel itself is available in both.
 - **No Python packages to install.** Besides your agent and a transcription engine, it is standard-library Python and HTML, CSS and JavaScript with no build step.
 
-<p align="center"><img src="docs/screenshots/answers.png" alt="Four detected questions: three with their answer, the cited source and the Go deeper and Copy answer buttons, and one with no evidence" width="700"></p>
+<p align="center"><img src="docs/screenshots/answers.png" alt="Three questions: one answered with a file and line, one marked No evidence with the Ask and Go deeper buttons, and one answered with a web page." width="630"><br><sub>One answered from the code, one with no evidence that you can ask again, and one answered from the web.</sub></p>
 
 A meeting in English can be read in Spanish, or the other way round: the card shows the translated question and, below it, the original as it was heard.
 
-<p align="center"><img src="docs/screenshots/reply-language.png" alt="Two questions from a meeting in Spanish, answered in English with the original question below" width="700"></p>
+<p align="center"><img src="docs/screenshots/reply-language.png" alt="Two questions from a meeting in Spanish, answered in English with the original question below each one" width="630"></p>
 
 ## What leaves your computer
 
@@ -101,6 +101,8 @@ A session groups a name, a context folder, the answering agent and its history o
 4. In **Where the answer comes from** choose **Folder only** (the default: nothing is searched on the internet), **Folder and web** (the agent answers with the folder and searches the web for what is not there) or **Web only** (no folder: it answers with searches and cites the page). With the web active, the question that was heard goes out to the internet through the agent's search tool. Claude Code, Codex, Antigravity and OpenCode can search the web from the panel; with Copilot the option stays disabled. OpenCode searches through another company: Exa, unless your OpenCode settings name another.
 5. **Session permissions** (off by default): **Secret files** lets the agent read `.env`, keys and credentials and shows the answer unredacted; **Links that leave the folder** lets OpenCode follow symbolic links out of it; **Hooks and MCP servers** lets Copilot and Antigravity load the ones the folder brings, and OpenCode use your own MCP servers and plugins; **Broad folder** allows using your whole home folder or the disk. If a query needs one, the panel tells you which one to turn on.
 6. In **Meeting language** choose **Español**, **English** or **Automatic**. The language sets how Whisper transcribes and which rules detect the questions. In **Reply language** you choose **Same** (the meeting's), **Español** or **English**: this way you can read a meeting in English in Spanish, or the other way round. When they differ, the card shows the translated question and, below it, the original as it was heard; this applies to new questions, what has already been answered does not change. Automatic recognizes the language of each phrase, but fails more often with short phrases or phrases that mix languages: if the meeting is in a single language, choose it.
+
+<p align="center"><img src="docs/screenshots/model.png" alt="The five agents with Claude Code selected and, below, the Model list open with one model chosen." width="276"><br><sub>The list comes from the agent, with the models of your account, so yours may differ. If you do not choose, the default answers.</sub></p>
 
 These two are separate from the panel language, which is the language of the panel's own texts: the panel opens in your browser's language (Spanish if the browser is in Spanish, English otherwise) and **Panel language**, in the footer, switches it. Messages in the terminal follow the system language.
 

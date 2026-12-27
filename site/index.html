@@ -16,7 +16,7 @@
   <meta property="og:image" content="https://eduer-jb.github.io/meetintune/assets/screenshots/social-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="627">
-  <meta property="og:image:alt" content="The Meet in Tune panel listening to a meeting, with a question answered from the code">
+  <meta property="og:image:alt" content="Meet in Tune. Questions asked in the meeting, answered from your code. Next to it, a card with a question, its answer and the file and line it comes from.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="alternate" hreflang="es" href="es/">
   <link rel="icon" href="assets/brand/favicon.ico" sizes="32x32">
@@ -75,16 +75,42 @@
       <div class="shell">
         <h2 class="title">From a spoken question to an answer with its source</h2>
         <p class="intro">It runs as a small panel in your browser, next to your call. You choose a folder and an agent once per session, and the panel does the rest while the meeting goes on.</p>
-        <figure class="shot">
-          <picture>
-            <source media="(max-width: 600px)" srcset="assets/screenshots/answers.png" width="1612" height="1914">
-            <img src="assets/screenshots/panel.png" alt="The Meet in Tune panel listening to a meeting: sessions on the left, the live audio signal, and the latest answers with the file and line they come from" width="2400" height="1600" loading="lazy">
-          </picture>
-        </figure>
+        <div class="tour">
+          <figure class="shot">
+            <div class="tour-canvas">
+              <img src="assets/screenshots/panel.png" alt="The Meet in Tune panel listening to a meeting. Left: sessions, where the answer comes from, the folder, the agent and its model. Right: the audio signal and a question answered with its file and line." width="2928" height="2859" loading="lazy">
+              <span class="tour-frame" aria-hidden="true"></span>
+            </div>
+          </figure>
+          <fieldset class="tour-parts">
+            <legend>Look at it part by part</legend>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="all" checked aria-describedby="tour-all">The whole panel</label>
+              <p id="tour-all">On the left, what you set up before the meeting. On the right, what happens during it.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="session" aria-describedby="tour-session">The session</label>
+              <p id="tour-session">One per meeting or project: whether answers come from a folder, the web or both, and which folder.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="agent" aria-describedby="tour-agent">Agent and model</label>
+              <p id="tour-agent">The agent you already use and one of the models your account has in it. They are dimmed here because it is listening: stop to change them.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="meeting" aria-describedby="tour-meeting">The meeting</label>
+              <p id="tour-meeting">The audio of the call and your microphone, transcribed on your computer. What is not a question is discarded.</p>
+            </div>
+            <div class="tour-part">
+              <label><input type="radio" name="tour" value="answers" aria-describedby="tour-answers">The answers</label>
+              <p id="tour-answers">Each question with a short answer and its source. With no evidence, the card says so.</p>
+            </div>
+            <p class="tour-full"><a href="assets/screenshots/panel.png">Open the image at full size</a></p>
+          </fieldset>
+        </div>
         <ol class="steps">
           <li><h3>Listen</h3><p>The browser shares the tab of the call, or reads it from an audio input, plus your microphone. Whisper or Parakeet transcribe the audio on your machine and the audio is deleted.</p></li>
           <li><h3>Detect</h3><p>Rules, not a model, pick out the phrases that are questions. Everything else is discarded and never saved.</p></li>
-          <li><h3>Ask</h3><p>Each question is one read-only query to your agent, in the folder you chose, on the web, or both.</p></li>
+          <li><h3>Ask</h3><p>Each question is one read-only query to your agent, in the folder you chose, on the web, or in both: first the folder, and the web only for what is not there.</p></li>
           <li><h3>Answer</h3><p>A card shows a short answer with its source: file and line, or web page. With no evidence, it says so. Copy it, or open the agent with your own settings to go further.</p></li>
         </ol>
       </div>
@@ -122,21 +148,29 @@
       <div class="shell">
         <h2 class="title">Works with the agent you already have</h2>
         <p class="intro">Meet in Tune brings no model of its own. It uses the command-line agent installed and signed in on your machine, with your plan, and this is what holds each one to reading.</p>
-        <dl class="agents">
-          <dt>Claude Code</dt><dd>Only the Read, Glob and Grep tools.</dd>
-          <dt>Codex</dt><dd>Its read-only sandbox, plus a profile that denies your home folder except the context folder.</dd>
-          <dt>Antigravity</dt><dd>Rules on each query that deny writing, running commands and MCP; it only searches the web if the session asks for it.</dd>
-          <dt>Copilot</dt><dd>Rules that deny the terminal, writing, memory and the web.</dd>
-          <dt>OpenCode</dt><dd>A temporary configuration that denies editing, running and reading outside the folder; it only searches the web if the session asks for it.</dd>
-        </dl>
-        <p class="note">Tested with Claude Code 2.1, Codex CLI 0.177, Copilot CLI 1.0, OpenCode 2.5 and Antigravity CLI 1.5.</p>
+        <div class="agents-row">
+          <div>
+            <dl class="agents">
+              <dt>Claude Code</dt><dd>Only the Read, Glob and Grep tools.</dd>
+              <dt>Codex</dt><dd>Its read-only sandbox, plus a profile that denies your home folder except the context folder.</dd>
+              <dt>Antigravity</dt><dd>Rules on each query that deny writing, running commands and MCP; it only searches the web if the session asks for it.</dd>
+              <dt>Copilot</dt><dd>Rules that deny the terminal, writing, memory and the web.</dd>
+              <dt>OpenCode</dt><dd>A temporary configuration that denies editing, running and reading outside the folder; it only searches the web if the session asks for it.</dd>
+            </dl>
+            <p class="note">Tested with Claude Code 2.1, Codex CLI 0.177, Copilot CLI 1.0, OpenCode 2.5 and Antigravity CLI 1.5.</p>
+          </div>
+          <figure class="models">
+            <div class="shot"><img src="assets/screenshots/model.png" alt="The five agents with Claude Code selected and, below, the Model list open with one model chosen." width="828" height="1533" loading="lazy"></div>
+            <figcaption class="caption">The list comes from the agent, with the models of your account, so yours may differ. If you do not choose, the default answers.</figcaption>
+          </figure>
+        </div>
         <div class="languages">
           <div>
             <h3>Spanish and English</h3>
             <p>The meeting language and the reply language are chosen separately: follow a meeting in Spanish and read the answers in English, or the other way round. The card keeps the question as it was heard.</p>
           </div>
           <figure class="shot">
-            <img src="assets/screenshots/reply-language.png" alt="Two questions from a meeting in Spanish, answered in English with the original question below each one" width="1612" height="1150" loading="lazy">
+            <img src="assets/screenshots/reply-language.png" alt="Two questions from a meeting in Spanish, answered in English with the original question below each one" width="1260" height="1136" loading="lazy">
           </figure>
         </div>
       </div>

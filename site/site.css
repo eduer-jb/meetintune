@@ -141,7 +141,7 @@ h1 { font: 800 clamp(2.125rem, 4.6vw, 3.25rem)/1.08 var(--display); letter-spaci
 
     /* Each agent row, as it is reached. */
     .agents dt, .agents dd { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
-    .languages .shot, .commands .command { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% cover 25%; }
+    .languages .shot, .models, .commands .command { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% cover 25%; }
   }
 }
 
@@ -177,6 +177,55 @@ section h2.title { font: 800 clamp(1.625rem, 3.2vw, 2.25rem)/1.15 var(--display)
 .languages p { margin-top: 10px; color: var(--muted); font-size: .9375rem; max-width: 46ch; }
 .languages .shot { margin-top: 0; }
 
+/* The panel, part by part: each option brings its area closer, with HTML and CSS alone. Without :has() the image stays
+   whole and every text is there. */
+.tour { --left: 0%; --top: 0%; --width: 100%; --height: 100%; --zoom: 1;
+  display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px; align-items: center; margin-top: 36px; }
+.tour .shot { margin-top: 0; }
+.tour-canvas { position: relative; transform-origin: 0 0; }
+.tour-frame { display: none; }
+.tour-parts { min-width: 0; margin: 0; padding: 0; border: 0; }
+.tour-parts legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.tour-part { padding-block: 10px; border-top: 1px solid var(--border); }
+.tour-part label { display: flex; align-items: center; gap: 10px; min-height: 32px; font: 700 1.0625rem/1.3 var(--display); }
+.tour-part input { display: none; }
+.tour-part p, .tour-full { color: var(--muted); font-size: .9375rem; }
+.tour-full { padding-top: 12px; border-top: 1px solid var(--border); }
+@supports selector(:has(*)) {
+  .tour-part label { cursor: pointer; }
+  .tour-part label:hover { color: var(--signal); }
+  .tour-part input { display: block; flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--signal); cursor: pointer; }
+  .tour-part:has(:checked) label { color: var(--signal); }
+  /* The middle of the area goes to the middle of the figure, without showing anything beyond the image. */
+  .tour-canvas { transform:
+    translate(calc(50% - var(--zoom) * clamp(50% / var(--zoom), var(--left) + var(--width) / 2, 100% - 50% / var(--zoom))),
+              calc(50% - var(--zoom) * clamp(50% / var(--zoom), var(--top) + var(--height) / 2, 100% - 50% / var(--zoom))))
+    scale(var(--zoom)); }
+  .tour-frame { display: block; position: absolute; left: var(--left); top: var(--top); width: var(--width); height: var(--height);
+    border: calc(2px / var(--zoom)) solid var(--signal); border-radius: calc(14px / var(--zoom)); box-shadow: 0 0 0 100vmax rgb(8 14 24 / .6); }
+  .tour:has([value="all"]:checked) .tour-frame { opacity: 0; }
+  /* Areas of the screenshots, in % of their size: measure them again when a screenshot changes. */
+  .tour:has([value="session"]:checked) { --left: 1.8%; --top: 1.8%; --width: 29.5%; --height: 65.6%; --zoom: 1.45; }
+  .tour:has([value="agent"]:checked) { --left: 1.8%; --top: 67.5%; --width: 29.5%; --height: 32.4%; --zoom: 2.2; }
+  .tour:has([value="meeting"]:checked) { --left: 32.4%; --top: 1.8%; --width: 65.8%; --height: 65.5%; --zoom: 1.45; }
+  .tour:has([value="answers"]:checked) { --left: 32.4%; --top: 67.5%; --width: 65.8%; --height: 32.4%; --zoom: 1.45; }
+  .tour:lang(es):has([value="session"]:checked) { --left: 1.8%; --top: 1.8%; --width: 29.5%; --height: 65.0%; }
+  .tour:lang(es):has([value="agent"]:checked) { --left: 1.8%; --top: 66.9%; --width: 29.5%; --height: 33.0%; }
+  .tour:lang(es):has([value="meeting"]:checked) { --left: 32.4%; --top: 1.8%; --width: 65.8%; --height: 66.8%; }
+  .tour:lang(es):has([value="answers"]:checked) { --left: 32.4%; --top: 68.9%; --width: 65.8%; --height: 31.0%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-canvas { transition: transform .45s ease-out; }
+  .tour-frame { transition: opacity .2s; }
+}
+
+/* The list of models, next to the agents it belongs to. */
+.agents-row { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 48px; align-items: start; margin-top: 32px; }
+.agents-row .agents { margin-top: 0; }
+.models { max-width: 300px; }
+.models .shot { margin-top: 0; }
+.models .caption { margin-top: 10px; font-weight: 400; }
+
 .start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
 .commands { max-width: 880px; }
 .needs li { margin-top: 12px; padding-left: 18px; position: relative; color: var(--muted); font-size: .9375rem; }
@@ -196,12 +245,18 @@ pre { padding: 14px 16px; background: #0a1220; border: 1px solid var(--border); 
 .legal { max-width: 90ch; }
 
 @media (max-width: 900px) {
-  .hero .shell, .languages { grid-template-columns: minmax(0, 1fr); }
+  .hero .shell, .languages, .tour, .agents-row { grid-template-columns: minmax(0, 1fr); }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .shell { width: calc(100% - 32px); }
   .steps, .ledger { grid-template-columns: minmax(0, 1fr); }
+  /* The image above and only the text of the chosen part, so the change is seen when touching an option. */
+  .tour { gap: 16px; }
+  .tour-part { padding-block: 2px; }
+  .tour-part label { min-height: 44px; }
+  .tour-part:has(input:not(:checked)) p { display: none; }
+  .tour:has([value="agent"]:checked) { --zoom: 2.8; }
   /* One line: the sections are a scroll away and "Get started" is already a button. */
   .nav { gap: 4px 16px; }
   .nav a[href="#how"], .nav a[href="#privacy"] { display: none; }
