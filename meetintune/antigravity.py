@@ -81,22 +81,26 @@ class Antigravity:
             agents.mkdir(parents=True)
             tools = '\n'.join(f'  - {tool}' for tool in (*TOOLS[context.sources], 'finish'))
             (agents / f'{name}.md').write_text(AGENT.format(name=name, tools=tools), encoding='utf-8')
-            command = [self.executable, '--print', prompt, '--agent', name, '--settings', json.dumps(settings),
-                       '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
+            # Its documentation says it looks for hooks and plugins up to the root of the repository. This folder is its
+            # own root, so what another account leaves in a shared temporary folder stays out of reach.
+            (Path(home) / '.git').mkdir()
+            # The message goes through the input: other accounts on the computer can see the arguments of a program.
+            command = [self.executable, '--print', '', '--input-format', 'stream-json', '--agent', name,
+                       '--settings', json.dumps(settings), '--output-format', 'stream-json', '--json-schema', json.dumps(SCHEMA),
                        '--print-timeout', f'{TIMEOUT - 10}s']
             if not web:
                 command.extend(['--add-dir', str(context.workspace)])
             model = context.model or self.model
             if model:
                 command.extend(['--model', model])
-            # With the input closed the agent waits for nothing from the panel.
-            run = run_agent(command, stdin=subprocess.DEVNULL, cwd=home, timeout=TIMEOUT)
+            message = {'event': 'user', 'message': {'role': 'user', 'content': prompt}}
+            run = run_agent(command, given=json.dumps(message) + '\n', cwd=home, timeout=TIMEOUT)
         response = tokens = None
         try:
             if run.returncode and not run.stdout.strip():
                 # A model it does not know ends the query with the reason only among its errors.
                 raise ValueError(reason_from(run) or t('Invalid result'))
-            response = json.loads(run.stdout)
+            response = result_of(run.stdout)
             tokens = read_tokens(response)
             if run.returncode or response.get('status') != 'SUCCESS':
                 raise ValueError(response.get('error') or t('Invalid result'))
@@ -113,6 +117,18 @@ class Antigravity:
             raise AgentError(t('Antigravity did not answer correctly ({reason}, code {code}, {error}). '
                                'Check its login with `agy login`, the model and the selected context.',
                                reason=reason, code=run.returncode, error=f'{type(error).__name__}: {error}'), tokens) from error
+
+
+def result_of(output):
+    """The last event of a query: its state, the answer and the tokens."""
+    for line in reversed(output.splitlines()):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('event') == 'result':
+            return event['result']
+    raise ValueError(t('Invalid result'))
 
 
 def read_tokens(response):

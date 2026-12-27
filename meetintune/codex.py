@@ -122,10 +122,11 @@ class Codex:
                 off = [part for tool in tools for part in ('-c', f'features.{tool}=false')]
                 run = run_agent([*command, *off, '-'], given=f'{instructions}\n\n{request_for(context, question)}',
                                 cwd=context.workspace, timeout=TIMEOUT)
-                unknown = UNKNOWN_TOOL.search(run.stderr or '') if run.returncode else None
+                unknown = UNKNOWN_TOOL.search(run.stderr or '') if run.returncode and not run.stdout.strip() else None
                 if not unknown or unknown.group(1) not in tools:
                     break
-                # A tool this version does not have needs no turning off; it stopped before making the query.
+                # A tool this version does not have needs no turning off; it stopped before making the query,
+                # so it wrote no event: once there are events, that text could come from what the agent read.
                 tools = tuple(tool for tool in tools if tool != unknown.group(1))
             tokens = read_tokens(run.stdout)
             try:

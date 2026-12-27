@@ -64,12 +64,12 @@ def entry(number, question, blocks=False):
     if answer.get('original'):
         # The answer was asked for in another language: the heading is the question heard and the translated one goes here.
         parts.append(t('Translated question: {question}', question=without_images(one_line(answer['question']))))
-    parts.append(without_images(answer['answer'].strip()))
+    parts.append(without_images(lines(answer['answer']).strip()))
     if answer.get('source'):
         parts.append(t('Source: {source}', source=code(answer['source'])))
-    excerpt = (answer.get('excerpt') or '').strip('\n')
+    excerpt = lines(answer.get('excerpt') or '').strip('\n')
     if excerpt.strip():
-        excerpt = without_tags(excerpt).replace('![', '!\\[') if blocks else excerpt
+        excerpt = without_tags(excerpt).replace('![', '!&#91;') if blocks else excerpt
         # The fence is longer than any run of backticks in the excerpt, so the excerpt does not cut it.
         fence = '`' * max(3, 1 + longest_backticks(excerpt))
         parts.append(f'{fence}\n{excerpt}\n{fence}')
@@ -92,13 +92,19 @@ def without_images(text):
     """Leaves `![…](…)` and HTML tags as text: a viewer would fetch what they point to, and tell its address, on opening."""
     parts, end = [], 0
     for span in CODE_SPAN.finditer(text):
-        parts += [without_tags(text[end:span.start()]), LOADING.sub(r'\\<', span.group(0))]
+        parts += [without_tags(text[end:span.start()]), LOADING.sub('&lt;', span.group(0))]
         end = span.end()
-    return ''.join([*parts, without_tags(text[end:])]).replace('![', '!\\[')
+    return ''.join([*parts, without_tags(text[end:])]).replace('![', '!&#91;')
 
 
+def lines(text):
+    """A lone carriage return also ends a line for a viewer, and with it the code that was open."""
+    return re.sub(r'\r\n?', '\n', text)
+
+
+# As an entity and not after a backslash: some viewers take the backslash as part of an address that comes before.
 def without_tags(text):
-    return re.sub(r'\\*<(?=[A-Za-z/!?])', r'\\<', text)
+    return re.sub(r'\\*<(?=[A-Za-z/!?])', '&lt;', text)
 
 
 def one_line(text):

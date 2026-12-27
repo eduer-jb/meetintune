@@ -416,7 +416,9 @@ class Meeting:
             error_seen = error
             status = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'error'
             tokens = getattr(error, 'tokens', None)
-            print(t('Question {id} got no answer: {error}', id=question.id, error=cleaned(error)), file=sys.stderr, flush=True)
+            # The error of a timeout quotes the whole command, which may carry the question.
+            reason = f'TimeoutExpired, {error.timeout:g} s' if status == 'timeout' else cleaned(error)
+            print(t('Question {id} got no answer: {error}', id=question.id, error=reason), file=sys.stderr, flush=True)
             if isinstance(error, RuntimeError):
                 note = cleaned(error)[:400]  # The card says what happened (missing permission, quota, login) instead of failing silently.
             elif not context.workspace.is_dir():
