@@ -135,7 +135,7 @@ h2 { font: 700 1rem/1.3 var(--display); }
 .context-message[data-warning] { color: #e5be8a; }
 .context-message:empty { display: none; }
 .notice { display: flex; align-items: flex-start; gap: 8px; padding: 14px 0 0; border-top: 1px solid var(--border); margin-top: 22px; color: var(--muted); font-size: .76rem; }
-.notice-icon { flex: 0 0 14px; text-align: center; font: 700 10px/12px inherit; border: 1px solid #829bb9; border-radius: 50%; margin-top: 3px; }
+.notice-icon { flex: 0 0 14px; text-align: center; font-size: 10px; font-weight: 700; line-height: 12px; border: 1px solid #829bb9; border-radius: 50%; margin-top: 2px; }
 
 .signal { overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
 .signal-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 58px; padding: 12px 22px; }
