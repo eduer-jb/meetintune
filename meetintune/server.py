@@ -14,7 +14,7 @@ from .context import choose_folder
 from .export import AGENTS
 from .followup import launch, opening_message
 from .i18n import N_, t
-from .system import NAME
+from .system import NAME, log
 from .whisper import MAX_WAV_BYTES
 
 
@@ -296,14 +296,20 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                 raise ValueError(t('Invalid audio chunk.'))
             generation = number(self.headers.get('X-MeetInTune-Generation', '0'))
             start, end = (self.moment(name) for name in ('Start', 'End'))
-            with meeting.transcribing(generation, end) as heard:
-                audio = self.rfile.read(count)
-                text = whisper.transcribe(audio, heard.vocabulary, heard.language)
-                result = meeting.accept_mic_text(generation, text, start, end)
+            audio = None
+            try:
+                with meeting.transcribing(generation, end) as heard:
+                    audio = self.rfile.read(count)
+                    text = whisper.transcribe(audio, heard.vocabulary, heard.language)
+                    result = meeting.accept_mic_text(generation, text, start, end)
+            except ValueError:
+                if audio is None:
+                    self.rfile.read(count)  # With audio left to read, the connection is cut before the browser gets the reason.
+                raise
             if log_phrases:
                 outcome = result['text'] or (t('waiting for the rest') if result['continuation'] else t('no question'))
-                print(t('Phrase of {seconds} s: {text} -> {outcome}', seconds=f'{(len(audio) - 44) / 32000:.1f}',
-                        text=repr(text), outcome=outcome), file=sys.stderr, flush=True)
+                log(t('Phrase of {seconds} s: {text} -> {outcome}', seconds=f'{(len(audio) - 44) / 32000:.1f}',
+                      text=repr(text), outcome=outcome))
             self.json_reply(result)
 
     return Handler

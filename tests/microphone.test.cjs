@@ -199,6 +199,24 @@ test('the last phrases of a turn of listening do not touch the next one', async 
   assert.ok(mic.active);
 });
 
+test('only says that it is checking while a phrase of its own turn is left', async () => {
+  const { mic, nodes, statuses, calls, say } = microphone();
+  const last = () => statuses[statuses.length - 1];
+  await mic.start('microphone', 1);
+  say(nodes[0]);
+  mic.stop('Listening stopped.');
+  await mic.start('microphone', 2);
+  mic.stop('Listening stopped.');
+  assert.equal(last(), 'Listening stopped.');  // What is being checked is from the first turn.
+  say(nodes[1]);
+  assert.equal(last(), 'Listening stopped. Checking the last thing it heard…');
+  calls[0].resolve({ text: '' });
+  await turn();
+  calls[1].reject(Object.assign(new Error('The local process is not available.'), { offline: true }));
+  await turn();
+  assert.equal(last(), 'Listening stopped.');
+});
+
 test('a last phrase that fails says why, and closing the page drops what is left', async () => {
   const { mic, nodes, statuses, calls, say } = microphone();
   await mic.start('microphone', 1);

@@ -35,6 +35,8 @@ let lastForm = '';
 // The last message about an action and where it goes: next to the control that caused it.
 let note = { place: 'context-message', text: '', failed: false };
 let failures = 0;
+// Why listening did not start. If it was because another tab was listening, it is no longer true once that one stops.
+let refusal = '';
 // The listening that was on when the connection was lost: the server still counts it as active.
 let lostGeneration = null;
 // What the person chose in the form, even if the selected agent does not allow it: back on one that does, it reappears.
@@ -215,6 +217,9 @@ const mic = new LocalMicrophone(micStatus, (text) => {
       'X-MeetInTune-Start': String(Math.round(start * 1000)), 'X-MeetInTune-End': String(Math.round(end * 1000)),
       'X-MeetInTune-Language': i18n.language },
     body: audio
+  }).catch((error) => {
+    // The browser says it in its own language and words.
+    throw signal.aborted ? error : Object.assign(new Error(t('The local process is not available.')), { offline: true });
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || t('Local transcription did not respond.'));
@@ -245,8 +250,9 @@ function renderSessions(locked, listening) {
   }
   // The name is not part of the form: renaming the session does not discard what is being typed.
   const formKey = JSON.stringify([state.session, state.context]);
+  let filled = false;
   if (formKey !== lastForm) {
-    const form = drafts.get(state.session) || savedForm();
+    const form = { ...savedForm(), ...drafts.get(state.session) };
     workspace.value = form.workspace;
     restingFolder = '';
     session.value = form.session;
@@ -262,6 +268,7 @@ function renderSessions(locked, listening) {
     for (const option of sourceOptions) option.checked = option.value === form.sources;
     for (const option of allowOptions) option.checked = form.allow.includes(option.value);
     lastForm = formKey;
+    filled = true;
   }
   for (const control of [workspace, session, agentModel, $('vocabulary'), $('save-context'), $('new-session')]) control.disabled = locked;
   for (const option of agentOptions) option.disabled = locked || !(option.value in (state.agents || {}));
@@ -296,6 +303,8 @@ function renderSessions(locked, listening) {
   session.placeholder = onlyWeb ? t('Needs a context folder')
     : unlinked ? t('Not available in {agent}', { agent: agentNames[selectedAgent()] })
       : t('Name or ID in {agent}', { agent: agentNames[selectedAgent()] });
+  // Another tab may have saved the same: then there is nothing left to save here.
+  if (filled && connected && drafts.has(state.session)) drafts.set(state.session, unsaved());
 }
 
 // OpenCode has more models when the session lets it use the plugins of the person.
@@ -504,6 +513,10 @@ async function refresh() {
     // The local process restarted or the panel changed: reload so the old code does not keep running.
     if (build && next.build && next.build !== build && !mic.active) return location.reload();
     build = build || next.build;
+    if (refusal && state.state !== 'idle' && next.state === 'idle') {
+      if ($('speech-status').textContent === refusal) $('speech').hidden = true;
+      refusal = '';
+    }
     microphoneReady = next.microphoneReady;
     transcription = next.transcription || null;
     state = next;
@@ -616,7 +629,10 @@ function listen(mode) {
       state = await api('/api/listen', { action: 'stop' });
       throw error;
     }
-  }, (error) => micStatus(error.message));
+  }, (error) => {
+    refusal = error.message;
+    micStatus(error.message);
+  });
 }
 
 // The download carries the key in a header, like everything else: in the address it would stay in the download history.
@@ -662,9 +678,19 @@ function formContext() {
   };
 }
 
-function isSaved(form) {
+// Fields that only make sense together: the model and the conversation belong to an agent, and the conversation to a folder.
+const TIED = [['agent', 'model', 'session'], ['workspace', 'session']];
+
+// Only the fields that differ from the saved context, or null: the others may change in another tab, and a permission
+// turned off there must not come back from here.
+function unsaved() {
   const saved = savedForm();
-  return Object.keys(form).every((key) => String(form[key]) === String(saved[key]));
+  const form = formContext();
+  const changed = Object.keys(form).filter((key) => String(form[key]) !== String(saved[key]));
+  if (!changed.length) return null;
+  const kept = new Set([...changed, ...TIED.filter((fields) => fields.some((key) => changed.includes(key))).flat()]);
+  const written = { ...form, sources: wantedSources, session: session.value };
+  return Object.fromEntries([...kept].map((key) => [key, written[key]]));
 }
 
 // What was written in the form of each session and not saved: it comes back with the session, also after reloading
@@ -690,24 +716,38 @@ try {
 }
 
 function edited(message = '', options) {
-  const form = formContext();
-  drafts.set(state.session, isSaved(form) ? null : { ...form, sources: wantedSources, session: session.value });
+  drafts.set(state.session, unsaved());
   tell(message, options);
   render();
 }
 
 async function saveForm() {
   const id = state.session;
+  await catchUp();
   state = await api('/api/sessions', { action: 'context', id, ...formContext() });
   drafts.set(id, null);
   lastForm = '';  // The server may have written it in another way, such as the full path of the folder.
 }
 
+// What another tab has just saved goes into the form before this one saves its own changes. If it opened a different
+// session, nothing changes here and the local process refuses the action.
+async function catchUp() {
+  const next = await api('/api/status');
+  if (next.session !== state.session) return;
+  state = next;
+  render();
+}
+
 // Whoever picks the context and presses Listen without saving expects answers: the form saves itself.
 async function saveFormIfChanged() {
+  // Without a folder it cannot be saved, and the rest of the form would not count: the saved one stays.
+  if (selectedSources() !== 'web' && !workspace.value.trim() && state.context?.workspace) {
+    workspace.value = state.context.workspace;
+    drafts.set(state.session, unsaved());
+  }
   const form = formContext();
   if (!(form.workspace || form.sources === 'web') || !(form.agent in (state.agents || {}))) return;
-  if (state.context && isSaved(form)) return;
+  if (state.context && !unsaved()) return;
   await saveForm();
   tell(t('Context saved.'));
 }
@@ -1014,14 +1054,14 @@ $('pause').addEventListener('click', () => control(state.state === 'paused' ? 'r
 $('stop').addEventListener('click', () => state.state !== 'idle' ? control('stop') : mic.stop(t('Listening stopped.')));
 window.addEventListener('pagehide', () => {
   // Also while the browser asks for the microphone: the local process is already listening.
-  if (mic.active || micGeneration !== null) {
-    const shouldStop = micGeneration !== null;
+  if (mic.active || micGeneration !== null || lostGeneration !== null) {
+    const shouldStop = micGeneration !== null || lostGeneration !== null;
     micGeneration = null;
     mic.discard();
     // `keepalive` lets the call finish even if the page closes; a `sendBeacon` cannot carry the key.
     if (shouldStop) {
       fetch('/api/listen', { method: 'POST', keepalive: true, body: '{"action":"stop"}',
-        headers: { 'Content-Type': 'application/json', 'X-MeetInTune-Key': accessKey, 'X-MeetInTune-Language': i18n.language } });
+        headers: { 'Content-Type': 'application/json', 'X-MeetInTune-Key': accessKey, 'X-MeetInTune-Language': i18n.language } }).catch(() => {});
     }
   }
 });

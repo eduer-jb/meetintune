@@ -120,6 +120,9 @@ Otra pregunta es cómo se factura el exceso de uso.
 ¿Cómo se paga el plan anual? Perdón, ¿y el mensual tiene descuento? => ¿Cómo se paga el plan anual? ¿y el mensual tiene descuento?
 ¿Cuál es el plan? ¿La empresa paga por usuario? => ¿Cuál es el plan? ¿La empresa paga por usuario?
 ¿Es seguro el archivo? ¿Lo revisó alguien de seguridad? => ¿Es seguro el archivo? ¿Lo revisó alguien de seguridad?
+¿Cuántos nodos hay? ¿El balanceador reparte por igual? => ¿Cuántos nodos hay? ¿El balanceador reparte por igual?
+¿Usamos Redis? ¿La cola persiste los mensajes? => ¿Usamos Redis? ¿La cola persiste los mensajes?
+¿Qué hace el cron? ¿Si falla avisa a alguien? => ¿Qué hace el cron? ¿Si falla avisa a alguien?
 
 [es join]
 ¿En qué podría afectar? ¿La feature flag de despliegues en el backend? => ¿En qué podría afectar la feature flag de despliegues en el backend?
@@ -201,6 +204,8 @@ Que tengan un buen fin de semana.
 Que descansen, nos vemos mañana.
 ¿Cómo has estado?
 ¿Alguna pregunta antes de seguir?
+Buenos días a todos, ¿me escuchan?
+¿Ya llegó todo el mundo?
 
 [es noise]
 ¿Me oyen?
@@ -332,6 +337,8 @@ Can we change the domain? How long would it take? => Can we change the domain? H
 Is the file safe? Someone from security checked it? => Is the file safe? Someone from security checked it?
 What is the plan? The company pays per user? => What is the plan? The company pays per user?
 Where does the job run? If it fails, who gets the alert? => Where does the job run? If it fails, who gets the alert?
+What does the cron do? If it fails does it warn anyone? => What does the cron do? If it fails does it warn anyone?
+Which browser do we support? In Safari does it load? => Which browser do we support? In Safari does it load?
 
 [en join]
 What happens when | the flag is enabled in the backend? => What happens when the flag is enabled in the backend?
@@ -374,6 +381,9 @@ How it works is explained in the wiki.
 Which is good news for the team.
 What helped was the second replica.
 Why we changed the vendor is a long story.
+How it was built is in the document.
+How we did it last time worked fine.
+How they have organized the code is really clean.
 
 [en exclamation]
 What an amazing job by the team.
@@ -399,6 +409,9 @@ How are you?
 What's up everyone?
 Any questions before we move on?
 How have you been?
+Hi everyone, how are you?
+Good morning, can you hear me?
+Shall we start?
 
 [en noise]
 Can you hear me?

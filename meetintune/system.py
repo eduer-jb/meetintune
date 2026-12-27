@@ -321,3 +321,11 @@ def access_key(folder=None):
         handle.write(key)
     file.chmod(0o600)
     return key
+
+
+def log(text):
+    """Writes in the terminal. The panel goes on when the window it was opened from is closed."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass

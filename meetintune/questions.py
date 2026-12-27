@@ -65,15 +65,22 @@ INCOMPLETE = re.compile(r'\b(?:cuando|si|que|porque|de|en|para|con|el|la|los|las
 COMPLETE = re.compile(r'\b(?:una|porque|(?:por|o)\s+que|(?:para|desde|hasta|de|y|o|sab\w+|dij\w+|dic\w+)\s+cuando)$', re.IGNORECASE)
 GENERAL_OPENING = re.compile(r'^(?:y\s+)?qu[eé]\s+(?:pasa|ocurre|sucede)(?:\s+entonces)?\s*[.?,…]*$', re.IGNORECASE)
 CONTINUATION = re.compile(r'^(?:cuando|si|al|con|en)\b(?!\s+(?:qu[eé]|cu[aá]l(?:es)?|qui[eé]n(?:es)?)\b)', re.IGNORECASE)
+# Verbs that tell a question of its own from the end of the previous one. Without those that are also common nouns.
+VERB = (
+    r'(?:es|son|fue|hay|est[aá]n?|va|van|(?:tiene|puede|debe|hace|usa|funciona|afecta|cambia|queda|falla|'
+    r'llega|sale|entra|vence|incluye|lee|cuesta|acepta|soporta|necesita|corre|existe|permite|guarda|env[ií]a|recibe|muestra|sirve|sigue|'
+    r'pasa|empieza|termina|tarda|genera|requiere|depende|borra|paga|cobra|crea|vale|viene|trae|lleva|valida|maneja|procesa|actualiza|'
+    r'devuelve|elimina|responde|aprueba|revisa|avisa|persiste|reparte|dura|(?<!la\s)carga|reemplaza|aguanta|conecta|cumple|escala|expira|'
+    r'consume|escribe|ejecuta|publica|detecta|notifica|mantiene|contiene|ocupa|abre|cierra|sube|crece|pide|exporta|sincroniza|calcula|'
+    r'convierte|rechaza|bloquea|reintenta|comparte)n?|[^\W\d_]{2,}(?:ó|aron|ieron|[aei]mos|ab[ao]n?|ían?|ar[aá]n?|er[aá]n?|ir[aá]n?))')
+# "¿Si falla avisa a alguien?" and "¿al final contrataron a alguien?" ask on their own: "si" and "cuando" need a second verb.
+ALONE = re.compile(r'^(?:cuando|si)\b.*?\b' + VERB + r'\b(?:(?!\b(?:y|o|ni|que)\b).)*\b' + VERB + r'\b|^(?:al|con|en)\b.*\b' + VERB + r'\b', re.IGNORECASE)
 # What Whisper writes as a second question may be the end of the first one: "¿en qué podría afectar? ¿la flag del backend?".
 # It opens with an article or a preposition and has no verb of its own; an alternative ("¿o lo dejamos?") also belongs to it.
 FRAGMENT = re.compile(
     r'^o\s|^(?:y\s+)?(?:el|la|los|las|unos?|unas?|del?|al?|en|con|por|para|sobre|entre|desde|hasta|seg[uú]n|sin|sus?|nuestr[oa]s?|'
     r'est[eao]s?|es[eao]s?)\b'
-    r'(?!.*\b(?:no|ya|lo|se|nos|me|te|les?|es|son|fue|hay|est[aá]n?|va|van|(?:tiene|puede|debe|hace|usa|funciona|afecta|cambia|queda|falla|'
-    r'llega|sale|entra|vence|incluye|lee|cuesta|acepta|soporta|necesita|corre|existe|permite|guarda|env[ií]a|recibe|muestra|sirve|sigue|'
-    r'pasa|empieza|termina|tarda|genera|requiere|depende|borra|paga|cobra|crea|vale|viene|trae|lleva|valida|maneja|procesa|actualiza|'
-    r'devuelve|elimina|responde|aprueba|revisa)n?|[^\W\d_]{2,}(?:ó|aron|ieron|[aei]mos|ab[ao]n?|ían?|ar[aá]n?|er[aá]n?|ir[aá]n?))\b)',
+    r'(?!.*\b(?:no|ya|lo|se|nos|me|te|les?|' + VERB + r')\b)',
     re.IGNORECASE)
 MIN_WORDS = 3
 DECLARATIVE = re.compile(r'^(?:como|cuando|donde)\b[^,]+,\s+\S|^como\s+se\s+puede\s+ver\b', re.IGNORECASE)
@@ -140,13 +147,15 @@ CONTINUATION_EN = re.compile(r"^(?:when(?!'s|\s+" + AUXILIARY + r"\b)|if|once|af
 FRAGMENT_EN = re.compile(
     r"^or\s|^(?:and\s+)?(?:the|an?|our|your|their|my|this|that|these|those|for|of|to|from|on|at|with|in|about|by|like|between|under|during|"
     r"after|before|without|only|maybe|including)\b"
-    r"(?!.*\b(?:" + AUXILIARY + r"|i|we|you|they|he|she|it|(?:need|get|goe?|work|run|expire|read|fail|break|use|take|cost|depend)s?|(?:pay|own|send|store|handle|support|include|allow|require|return|create|delete|keep|come)s|"
+    r"(?!.*\b(?:" + AUXILIARY + r"|i|we|you|they|he|she|it|(?:need|get|goe?|work|run|expire|read|fail|break|use|take|cost|depend)s?|(?:pay|own|send|store|handle|support|include|allow|require|return|create|delete|keep|come|persist|load|scale|replace|connect|write|warn|sync)s|"
     r"(?<!the\s)(?<!a\s)(?<!our\s)\w{3,}ed)\b)", re.IGNORECASE)
+# "If it fails does it warn anyone?": the auxiliary before the subject asks on its own.
+ALONE_EN = re.compile(r"\b" + AUXILIARY + r"\s+(?:we|you|it|they|i|he|she|the|this|that|there|any(?:one|body)?|some(?:one|body)?)\b", re.IGNORECASE)
 # Without its mark, an English question puts the auxiliary before the subject: "when do we deploy". "When we deploy, the job
 # runs", "what we need is…", "which means…" and "who approved it was Ana" are statements.
 DECLARATIVE_EN = re.compile(
     r"^(?:when|where|why)\s+(?!(?:exactly|else|not)\b|" + AUXILIARY + r"\b)"
-    r"|^how\s+(?!(?:many|much|often|long|far|come|to|about|exactly|else)\b|(?:\w+\s+)?" + AUXILIARY + r"\b)"
+    r"|^how\s+(?!(?:many|much|often|long|far|come|to|about|exactly|else)\b|(?:(?!(?:we|i|you|they|it|he|she|this|that|these|those|things)\b)\w+\s+)?" + AUXILIARY + r"\b)"
     r"|^what\s+(?:we|i|you|they|it|he|she|this|that|the|an?|our|my|your|their)\b"
     r"|^what\s+(?:matters?|worries|worried|concerns?|surprise[sd]|helps?|helped|happened|counts?|remains?|changed|bothers?|bothered|hurts?|works?)"
     r"\b.*\b(?:is|was|are|were)\b"
@@ -171,10 +180,11 @@ SHORT = re.compile(
 class Rules:
     """Rules of a language to recognize a question and to write it."""
 
-    def __init__(self, lead_in, interrogative, incomplete, complete, general_opening, continuation, fragment, states, exclamation, write):
+    def __init__(self, lead_in, interrogative, incomplete, complete, general_opening, continuation, fragment, alone, states, exclamation, write):
         self.lead_in, self.interrogative = lead_in, interrogative
         self.incomplete, self.complete = incomplete, complete
-        self.general_opening, self.continuation, self.fragment = general_opening, continuation, fragment
+        self.general_opening, self.continuation = general_opening, continuation
+        self.fragment, self.alone = fragment, alone
         self.states, self.exclamation, self.write = states, exclamation, write
 
     def body(self, fragment, marked):
@@ -201,7 +211,8 @@ class Rules:
 
     def belongs(self, fragment):
         """Tells whether what Whisper wrote as another question is the end of the previous one."""
-        return bool(self.fragment.match(fragment) or (self.continuation.match(fragment) and ',' not in fragment))
+        return bool(self.fragment.match(fragment)
+                    or (self.continuation.match(fragment) and ',' not in fragment and not self.alone.search(fragment)))
 
 
 def capital(body):
@@ -209,9 +220,9 @@ def capital(body):
 
 
 RULES = {
-    'es': Rules(LEAD_IN, INTERROGATIVE, INCOMPLETE, COMPLETE, GENERAL_OPENING, CONTINUATION, FRAGMENT, states, EXCLAMATION,
+    'es': Rules(LEAD_IN, INTERROGATIVE, INCOMPLETE, COMPLETE, GENERAL_OPENING, CONTINUATION, FRAGMENT, ALONE, states, EXCLAMATION,
                 lambda body: f'¿{capital(body)}?'),
-    'en': Rules(LEAD_IN_EN, INTERROGATIVE_EN, INCOMPLETE_EN, COMPLETE_EN, GENERAL_OPENING_EN, CONTINUATION_EN, FRAGMENT_EN,
+    'en': Rules(LEAD_IN_EN, INTERROGATIVE_EN, INCOMPLETE_EN, COMPLETE_EN, GENERAL_OPENING_EN, CONTINUATION_EN, FRAGMENT_EN, ALONE_EN,
                 DECLARATIVE_EN.match, EXCLAMATION_EN, lambda body: f'{capital(body)}?'),
 }
 LANGUAGES = (*RULES, 'auto')
@@ -350,7 +361,11 @@ right sure clear sense hear listening isn t s
 
 # What people ask each other in a call, without accents or marks: no folder and no web page has the answer.
 SMALL_TALK = re.compile(
-    r'^(?:(?:y|si|and|so|hi|hello|hola) )?(?:'
+    r'^(?:(?:y|si|and|so|(?:hi|hey|hello|hola|good (?:morning|afternoon|evening)|buen[oa]s (?:dias|tardes|noches))'
+    r'(?: (?:everyone|everybody|all|team|guys|folks|there|a tod[oa]s|tod[oa]s|equipo|chicos))?) )*(?:'
+    r'todo bien(?: por \w+)?$|esperamos a alguien(?: mas)?$|(?:ya )?llego todo el mundo$'
+    r'|(?:is )?everything (?:ok|okay|good)(?: (?:over )?there| so far)?$|shall we (?:start|begin|continue)$'
+    r'|are we (?:still )?(?:waiting for|missing) (?:anyone|anybody|someone|somebody)(?: else)?$|'
     r'como (?:estas?|estan|vas?|van|vamos|siguen|has estado|han estado)(?: (?:tod[oa]s|ustedes|usted|hoy|chicos|muchachos|equipo))*$'
     r'|como (?:te|les|le) (?:va|fue|ha ido|han ido)\b(?! a \w+[aei]r\b)|como (?:amanec|durmi)\w+|como (?:dices?|dijiste)$'
     r'|que tal(?:$| (?:el|la|las|los|tu|su|sus|tus) (?:fin|dia|semana|vacaciones|viaje|almuerzo|puente|noche)\b)|que mas(?:$| como\b)|que (?:hubo|opinan|piensan|dicen)$'

@@ -55,7 +55,8 @@ The first stable version.
 - In Safari, deleting a session and saving its name work with the mouse.
 - A new question no longer moves the page, closes the name being typed, or takes away the focus or the selected text.
 - The name of a session is kept on leaving its field, and unsaved changes come back with their session.
-- With two tabs, an action is refused if the other one opened a different session, and only one can start listening.
+- With two tabs, an action is refused if the other one opened a different session, only one can start listening, and unsaved changes never bring back a permission or a folder that the other one changed.
+- The answer you are reading stays on its page when new questions arrive.
 - A single failed check no longer turns off the microphone, and a lost connection keeps the answers on screen.
 - "Web only" keeps the folder for later without giving it to the agent.
 - Messages appear next to the control that caused them, and saved error notes follow the language of the panel.
@@ -66,12 +67,12 @@ The first stable version.
 
 - Only one panel at a time can use the saved sessions: two erased questions from each other. The second one says where the first is, and with `--open` takes the browser there.
 - A damaged character no longer stops the panel or the saving, and an unexpected failure leaves only its own question in error.
-- When the sessions cannot be saved, the panel says so and keeps trying. A damaged `sessions.json` opens with everything readable, and a copy is set aside.
+- When the sessions cannot be saved, the panel says so and keeps trying. A damaged `sessions.json` opens with everything readable, and a copy is set aside. The panel also opens with a full disk, and goes on when its terminal is closed.
 - "Check again" recognizes an agent reinstalled elsewhere or uninstalled, and "Go deeper" names the agent that gave the answer and its folder.
 
 **The agents**
 
-- **OpenCode only gets the tools for reading and, if the session asks for it, searching.** It could create worktrees and rename its sessions, and an agent of yours that allowed everything opened the rest. It no longer runs the plugins, language servers, formatters and automations of your settings without the permission, and "Secret files" now works with it.
+- **OpenCode only gets the tools for reading and, if the session asks for it, searching.** It could create worktrees and rename its sessions, and an agent of yours that allowed everything opened the rest. It no longer runs the plugins, language servers, formatters and automations of your settings without the permission, and "Secret files" now works with it: reading a `.env` stays off even if your settings allow it.
 - Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.

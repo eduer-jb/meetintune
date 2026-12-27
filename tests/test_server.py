@@ -10,7 +10,7 @@ import time
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -23,7 +23,7 @@ from meetintune.parakeet import FILES, Parakeet
 from meetintune.server import Entry, PanelServer, serve
 from meetintune.sessions import ProfileLock, Question, Session, SessionStore
 from meetintune.transcription import Capture
-from meetintune.whisper import Whisper
+from meetintune.whisper import Whisper, clear_leftovers
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -284,7 +284,33 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(meeting.command('start')['state'], 'idle')
             self.assertIn('audio permissions', meeting.snapshot()['message'])
 
+    def test_a_closed_terminal_keeps_the_reason_on_the_card_and_the_panel_running(self):
+        def reply(_question):
+            raise RuntimeError('Usage limit reached.')
+
+        def save(*_values):
+            raise OSError('full')
+        meeting = self.meeting(Agent(reply), save=save)
+        with patch('sys.stderr') as closed:
+            closed.write.side_effect = OSError('closed')
+            self.hear(meeting, 'Which job syncs the users?')
+            self.wait_for(lambda: self.statuses(meeting) == ['error'])
+            self.hear(meeting, 'Who approves the refunds?')
+            self.wait_for(lambda: self.statuses(meeting) == ['error', 'error'])
+        shown = meeting.snapshot()
+        self.assertEqual({question['note'] for question in shown['questions']}, {'Usage limit reached.'})
+        self.assertIn('could not be saved', shown['message'])
+
     # The files of the data folder
+
+    def test_a_disk_without_room_does_not_keep_the_panel_closed(self):
+        with patch('meetintune.whisper.tempfile.gettempdir', side_effect=FileNotFoundError('No usable temporary directory')):
+            clear_leftovers()
+        lock = ProfileLock(self.root / 'sessions.json')
+        self.addCleanup(lock.release)
+        lock.handle = Mock()
+        lock.handle.write.side_effect = OSError('No space left on device')
+        lock.tell(8767)
 
     def test_opens_what_can_be_read_of_a_damaged_file_and_keeps_a_copy(self):
         question = {'id': 1, 'text': 'One?', 'status': 'no_answer', 'capturedAt': 1.0}
@@ -303,6 +329,7 @@ class ServerTest(unittest.TestCase):
             'nothing in one': (whole(good, 7, {'name': 3}), [('Good', 1)], True),
             'same id': (whole(good, {**good, 'name': 'Copy'}), [('Good', 1), ('Copy', 1)], False),
             'questions': (whole(good, {'id': 'b', 'name': 'B', 'questions': None}), [('Good', 1), ('B', 0)], True),
+            'half an answer': (whole({**good, 'questions': [{**question, 'status': 'answered', 'suggestion': {'answer': 'Yes.'}}]}), [('Good', 1)], True),
             'a byte': (whole(good).encode().replace(b'One', b'O\xffe'), [('Good', 1)], True),
         }
         for name, (content, expected, lost) in cases.items():
