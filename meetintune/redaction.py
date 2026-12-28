@@ -21,6 +21,24 @@ SECRET = re.compile(
     r'|(?<![A-Za-z0-9+.-])[A-Za-z0-9+.-]*[A-Za-z0-9]://[^\s:/@]*:[^\s/]{3,}@'
     r'|(?<=--password )(?=\S*\d)[^\s<$]{6,}|(?<=--token )(?=\S*\d)[^\s<$]{6,}',
     re.DOTALL)
+# What a command takes without the name of a secret: `mysql -pS3cret99` and `curl -u admin:S3cret99`. Between the program and
+# the option go others, also in the next line after a backslash and with `&` inside quotes.
+OPTIONS = r"""(?:"[^"\n]{0,300}"|'[^'\n]{0,300}'|\\\r?\n|\\[^\r\n]|[^\n|;&"'\\]){0,300}?"""
+WORD_OF_SHELL = r"""(?!['"]?[$<{])(?:'(?![,\s)\]}])[^'\n]*'|"(?![,\s)\]}])[^"\n]*"|\\[^\r\n]|[^\s'"`\\])+"""
+DATABASE = re.compile(r'(\b(?:mysql\w*|mariadb(?:-\w+)?)\b' + OPTIONS + r'\s-p(?!ort\b|assword\b|rint0?\b|erm\b|ath\b|rune\b|rogress\b|(?:\d[\d.]*:)?\d+:\d)|\bsshpass\s+-p\s*)(?:' + WORD_OF_SHELL + ')')
+LOGIN = re.compile(
+    r'(\b(?:(?:curl|wget)\b' + OPTIONS + r'\s(?:-[A-Za-z]{0,6}[uU]|--(?:proxy-)?user)|https?(?=\s)' + OPTIONS + r'\s(?:-a|--auth))(?:\s|=|\\\r?\n){0,8})'
+    r"""(?:(['"])([^'"\n:]{0,80}):((?:(?!\2)[^\n])*)\2|([^\s:'"]{0,80}):(""" + WORD_OF_SHELL + r')?)')
+# "La clave del wifi es Oficina2024": what the secret opens goes between its name and the value, all in the same line.
+OF_SOMETHING = re.compile(
+    r"""(\b(passw(?:or)?d|passcode|contrase[nñ]a|clave|secret|secreto|token|api[ ]key|pin)[ \t]+(?:del?|para|of|for|to)[ \t]+"""
+    r"""((?:[^\s.,;:=]+[ \t]+){0,5}?[^\s.,;:=]+)[ \t]*(?:\b(?:es|is)\b|[:=])[ \t]*[`'"*]*)(?!//|https?:)([^\s`'",;]{4,})""", re.IGNORECASE)
+KEY_OF_DATA = re.compile(r'cach[eé]|idempotenc|primari|for[aá]ne|partici[oó]n|\borden(?:amiento)?\b|b[uú]squeda|primary|foreign|partition|\bsort\b|routing|'
+                         r'[eé]xito|success|negocio', re.IGNORECASE)
+# `process_v2(data)`, `v1.2.3-beta`, `PROJ-1234` and `PostgreSQL16`: the key of something, and not a password.
+NAME_OF_SOMETHING = re.compile(r'[\w.]+\(.*|v?\d+(?:\.\d+)+[\w.-]*|(?-i:[A-Z]{2,10})-\d+|(?:postgres(?:ql)?|mysql|python|node|java|ruby|rails|php|windows)[\d.]+', re.IGNORECASE)
+# `password: abc`, alone in its line: there even a short value is one.
+ALONE = re.compile(r"""(?im)^([ \t]*['"]?((?:[\w.-]*[_.-])?(?:passw(?:or)?d|pwd|contrase[nñ]a))['"]?[ \t]*[:=][ \t]*)(['"]?)([^\s'"$<{,;]{3,5})\3(?=[ \t]*,?[ \t]*\r?$)""")
 # A name, its separator and the quotes that open the value; the name may be in bold or in the cell of a table. The name is
 # read whole and only once: starting again from each of its parts takes seconds on a long text with many hyphens.
 NAMED = re.compile(
@@ -74,7 +92,7 @@ OF_A_SECRET = re.compile(r'secret|token|passw|credential|encryption', re.IGNOREC
 DESCRIPTION = frozenset('string str text varchar char number integer boolean binary buffer bytes object unknown undefined null none '
                         'nullable required optional hashed encrypted hidden redacted masked missing invalid incorrect '
                         'obligatoria obligatorio opcional requerida requerido oculta oculto cifrada cifrado inválida inválido '
-                        'incorrecta incorrecto'.split())
+                        'incorrecta incorrecto nil true false yes no none auto env vault prompt bytea uuid any bool int value pwd data todo tbd'.split())
 TYPE = re.compile(r'(?:[A-Z][a-z]+)+(?:Service|Client|Manager|Provider|Type|Config|Options|Request|Response|Str|String|Dto|Model|'
                   r'Repository|Factory|Handler|Store|Storage|Info|Data|Payload|Props|State|Schema|Entity|Validator|Generator|'
                   r'Encoder|Hasher|Pair|Claims|Spec)(?:<.*|\[\])?')
@@ -160,10 +178,39 @@ def is_secret(name, separator, value, quoted, before, after):
     return not (prose and prose.fullmatch(bare))
 
 
+def without_login(found, hidden):
+    before, quote, user, password = found.group(1), found.group(2) or '', found.group(3) or found.group(5) or '', found.group(4) or found.group(6) or ''
+    if password.startswith(('$', '<', '{')) or user.isdigit() and password.isdigit():  # `docker run … -u 1000:1000`
+        return found.group()
+    if password:
+        return f'{before}{quote}{user}:{hidden}{quote}'
+    return f'{before}{quote}{hidden}:{quote}' if mixed(user) else found.group()  # `curl -u key:`, as some services ask.
+
+
+def without_short(found, hidden):
+    before, name, quote, value = found.groups()
+    return found.group() if value.casefold() in DESCRIPTION or AMOUNT.search(name) else f'{before}{quote}{hidden}{quote}'
+
+
+def is_said(name, of, value):
+    """Whether a sentence such as "la clave del wifi es Oficina2024" gives the value, and not something about it."""
+    bare = value.rstrip('.,;:)]}!?*_…')
+    if KEY_OF_DATA.search(of):
+        return False
+    if bare.isdigit():
+        return name.casefold() not in ('token', 'secret', 'secreto') and len(bare) >= (4 if name.casefold() == 'pin' else 6)
+    return bool(mixed(bare) and not CITATION.fullmatch(bare) and not REFERENCE.fullmatch(value) and not ALGORITHM.match(bare)
+                and not NAME_OF_SOMETHING.fullmatch(bare) and not (VARIABLE.fullmatch(bare) and wordy(bare)))
+
+
 def redact(text):
     """Hides credentials with a known format and values assigned to the name of a secret."""
     hidden = t(REDACTED)
     text = SECRET.sub(hidden, text)
+    text = DATABASE.sub(lambda found: f'{found.group(1)}{hidden}', text)
+    text = LOGIN.sub(lambda found: without_login(found, hidden), text)
+    text = OF_SOMETHING.sub(lambda found: f'{found.group(1)}{hidden}' if is_said(*found.groups()[1:]) else found.group(), text)
+    text = ALONE.sub(lambda found: without_short(found, hidden), text)
     parts, done = [], 0
     for found in NAMED.finditer(text):
         name, start = found.group(1), found.end()
