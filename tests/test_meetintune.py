@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from meetintune.answer import SCHEMA, AgentError, NeedsPermission, Reply, cleane
 from meetintune.antigravity import Antigravity
 from meetintune.claude import Claude
 from meetintune.codex import Codex, permissions
-from meetintune.context import LINK_CHECKS, Context, beyond_a_project, brought_extensions, escaping_link
+from meetintune.context import LINK_CHECKS, Context, beyond_a_project, brought_extensions, escaping_link, repository
 from meetintune.copilot import Copilot
 from meetintune.export import code, filename, markdown, without_drawings, without_images
 from meetintune.followup import launch, opening_message
@@ -368,8 +369,29 @@ class MeetInTuneTest(unittest.TestCase):
         meeting.ask(questions[0]['id'])
         self.wait_for(lambda: len(asked) == limit + 1)
         meeting.asked[0] -= 3601
+        meeting.asked[1] -= 3601
+        # One left out is asked if it is heard again.
+        left = next(question for question in meeting.snapshot()['questions'] if question['status'] == 'held')
+        meeting.accept_mic_text(generation, left['text'])
+        self.wait_for(lambda: left['text'] in asked)
         meeting.accept_mic_text(generation, '¿Dónde se guarda la configuración de pagos?')
-        self.wait_for(lambda: len(asked) == limit + 2)
+        self.wait_for(lambda: len(asked) == limit + 3)
+
+    def test_a_flood_of_questions_does_not_stop_the_panel(self):
+        meeting = Meeting({}, [Session.new('Daily', Context.from_values(self.root))], save=lambda *_: time.sleep(.01))
+        self.addCleanup(meeting.close)
+        meeting.command('start', 'microphone')
+        with meeting.lock:
+            meeting.unread.append(({'type': 'final', 'text': ' '.join(
+                f'¿Qué job sincroniza los usuarios del plan {number}?' for number in range(40))}, meeting.session, None))
+        slowest = 0
+        while len(meeting.session.questions) < 40 and slowest < 5:
+            began = time.monotonic()
+            meeting.snapshot()
+            slowest = max(slowest, time.monotonic() - began)
+            time.sleep(.01)
+        self.assertLess(slowest, .8)
+        self.assertEqual([question.text.split()[-1] for question in list(meeting.session.questions.values())[:3]], ['0?', '1?', '2?'])
 
     def test_holds_fillers_for_a_manual_query_and_reuses_a_recent_no_answer(self):
         for filler in ('¿No es cierto?', '¿Para qué se está usando?', '¿Cómo funciona eso?', 'Does that make sense?',
@@ -958,15 +980,71 @@ class MeetInTuneTest(unittest.TestCase):
         git.write_text('gitdir: data\n')
         self.assertEqual(brought_extensions(inside), '.mcp.json')
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo') and os.getuid(), 'It needs pipes, links and permissions')
+    def test_what_git_refuses_as_a_repository_does_not_hide_the_ones_above_or_block_the_panel(self):
+        project, inside = self.root / 'repo', self.root / 'repo/sub'
+        inside.mkdir(parents=True)
+        own_root(project)
+        (project / '.mcp.json').write_text('{}')
+        own_root(inside)
+        head, objects = inside / '.git/HEAD', inside / '.git/objects'
+        self.assertIsNone(brought_extensions(inside))
+        objects.chmod(0)
+        self.addCleanup(objects.chmod, 0o700)
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        objects.chmod(0o700)
+        head.rename(inside / 'head')
+        head.symlink_to('../head')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        head.unlink()
+        os.mkfifo(head)  # Reading it would wait forever.
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        head.unlink()
+        with open(head, 'wb') as file:
+            file.truncate(3_000_000_000)
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        head.unlink()
+        (project / '.mcp.json').unlink()
+        (project / '.claude').mkdir()
+        os.mkfifo(project / '.claude/settings.json')
+        self.assertEqual(brought_extensions(inside), '.claude/settings.json')
+
+    @unittest.skipUnless(shutil.which('git'), 'It needs git')
+    def test_a_worktree_and_a_submodule_are_the_root_of_their_own_repository(self):
+        def git(folder, *arguments):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'protocol.file.allow=always',
+                            '-C', str(folder), *arguments], check=True, capture_output=True)
+
+        home = self.root.resolve() / 'home'
+        (home / '.claude').mkdir(parents=True)
+        (home / '.claude/settings.json').write_text('{"hooks": {"Stop": [1]}}')  # The one of the person, with their dotfiles in git.
+        main, tree, whole = home / 'main', home / 'tree', home / 'whole'
+        for folder in (home, main, whole):
+            git(self.root, 'init', '-q', str(folder))
+        for folder in (main, whole):
+            git(folder, 'commit', '-q', '--allow-empty', '-m', 'x')
+        git(main, 'worktree', 'add', '-q', str(tree), '-b', 'fix-worktree')
+        git(main, 'config', 'branch.fix-worktree.remote', 'origin')
+        git(whole, 'submodule', 'add', '-q', str(main), 'part')
+        for folder in (main, tree, whole, whole / 'part'):
+            self.assertEqual(repository(folder), folder)
+            self.assertIsNone(brought_extensions(folder))
+        # The other end of a worktree has to name this same folder.
+        shutil.copytree(tree, home / 'copy')
+        self.assertEqual(repository(home / 'copy'), home)
+
     def test_finds_every_file_with_which_a_repository_brings_programs(self):
         project = self.root / 'repo'
         inside = project / 'a/b'
         inside.mkdir(parents=True)
         own_root(project)
         (self.root / '.mcp.json').write_text('{}')  # Outside the repository: it does not count.
+        for name in ('.github/hooks/README.md', '.github/hooks/.gitkeep', '.github/extensions/.gitkeep'):  # Nothing that runs.
+            (project / name).parent.mkdir(parents=True, exist_ok=True)
+            (project / name).write_text('')
         self.assertIsNone(brought_extensions(inside))
         for agent, name, text in (('copilot', 'a/.mcp.json', '{}'), ('copilot', '.github/lsp.json', '{}'),
-                                  ('copilot', '.github/hooks/a.JSON', '{}'), ('copilot', '.github/extensions/x/extension.mjs', ''),
+                                  ('copilot', '.github/hooks/a.JSON', '{}'), ('copilot', '.github/extensions/.x/extension.mjs', ''), ('copilot', '.github/extensions/x/extension.mjs', ''),
                                   ('copilot', '.github/copilot/settings.json', '{"enabledPlugins": {"x@y": true}}'),
                                   ('antigravity', '.agents/hooks.json', '{}'), ('antigravity', 'a/_agent/mcp_config.json', '{}'),
                                   ('antigravity', '.agents/plugins/x/plugin.json', '{}')):
@@ -1085,9 +1163,9 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(without_images('[[!\\[a](http://x.co/a.png)](http://b)'), '[[!\\&#91;a](http://x.co/a.png)](http://b)')
 
     def test_a_diagram_in_an_answer_is_exported_as_text(self):
-        for opening in ('```mermaid', '~~~ Mermaid', '> ````mermaid x', '- ```{.mermaid}', '```&#109;ermaid', '``` plantuml'):
+        for opening in ('```mermaid', '~~~ Mermaid', '> ````mermaid x', '- ```{.mermaid}', '```&#109;ermaid', '``` plantuml', '```\xa0mermaid', '~~~\x0bmermaid', '- [ ] ```mermaid', '* [x] ~~~mermaid'):
             text = without_drawings(f'a\n{opening}\nA@{{ img: "http://x.co/a.png" }}\n```\nb')
-            self.assertRegex(text.split('\n')[1], r'^[> -]*(`{3,}|~{3,})text$', opening)
+            self.assertRegex(text.split('\n')[1], r'^[> *x\[\]-]*(`{3,}|~{3,})text$', opening)
         for text in ('```ruby\nputs 1\n```', 'Usa ```mermaid``` aquí', '~~~c++\nx\n~~~', '```\nmermaid\n```'):
             self.assertEqual(without_drawings(text), text)
 

@@ -41,7 +41,7 @@ NAME_OF_SOMETHING = re.compile(r'[\w.]+\(.*|v?\d+(?:\.\d+)+[\w.-]*|(?-i:[A-Z]{2,
 # `password: abc`, alone in its line: there even a short value is one.
 ALONE = re.compile(r"""(?im)^([ \t]*['"]?((?:[\w.-]*[_.-])?(?:passw(?:or)?d|pwd|contrase[nñ]a))['"]?[ \t]*[:=][ \t]*)(['"]?)([^\s'"$<{,;]{3,5})\3(?=[ \t]*,?[ \t]*\r?$)""")
 # `<password>S3cret99</password>`, as Maven and other files in XML write it.
-ELEMENT = re.compile(r'(<((?:[\w.-]{0,40}[_.-])?(?:password|passphrase|secret|token|api[_-]?key|(?:private|access|secret)[_-]?key|\w{1,20}(?:Password|Passphrase|Secret|Token|Key)))>\s*)([^\s<$][^\s<]{3,})(?=\s*</\2>)', re.IGNORECASE)
+ELEMENT = re.compile(r'(<((?:[\w.-]{0,40}[_.-])?(?:password|passphrase|secret|token|api[_-]?key|(?:private|access|secret)[_-]?key|\w{1,20}(?:Password|Passphrase|Secret|Token|Key)))(?:\s[^<>\n]{0,200})?>\s*(?:<!\[CDATA\[)?)([^\s<$][^\s<]{3,})(?=\s*</\2>)', re.IGNORECASE)
 # A name, its separator and the quotes that open the value; the name may be in bold or in the cell of a table. The name is
 # read whole and only once: starting again from each of its parts takes seconds on a long text with many hyphens.
 NAMED = re.compile(
@@ -53,6 +53,8 @@ SENSITIVE = re.compile(
     r'|(?<![^_.-])(?:pass|pwd)(?![^_])|[\w.-]_(?:auth|key)$', re.IGNORECASE)
 # Code is full of these: `masterKey: Boolean(status)`. Only a value with letters and digits is one.
 KEY_IN_CODE = re.compile(r'(?:encryption|master|signing|account)key$', re.IGNORECASE)
+# And not one of these: `Boolean(status1)`, `varchar(255)`, `SigningKeyV2Config`.
+OF_CODE = re.compile(r'[A-Za-z_$][\w$.]*\(.*|(?:[A-Z][a-z]+|V\d+)+')
 # A comma only ends a value before a space or another name: `password=x7,Kq9z` is one value.
 VALUE = r"""(?:[^\s`'",;]|[,;](?![\s,;`'"]|[\w.-]+\s*[=:]|$))"""
 WHOLE, START = re.compile(f'{VALUE}+'), re.compile(VALUE + '{6,400}')
@@ -125,6 +127,13 @@ def mixed(value):
 def wordy(value):
     """It reads as the name of something: `oauth2_token`, and not `a8f3k29dkq02`."""
     return all(len(re.findall(r'\d+', part)) < 2 for part in re.split(r'[^A-Za-z0-9]+', value))
+
+
+def names_code(value):
+    """After a name that code also uses, `value` is a call, a type, an algorithm or the name of something."""
+    bare = value.rstrip('.,;:)]}')
+    return bool(OF_CODE.fullmatch(value) or OF_CODE.fullmatch(bare) or ALGORITHM.fullmatch(bare) or TYPE.fullmatch(bare)
+                or VARIABLE.fullmatch(bare) and wordy(bare))
 
 
 def is_code(name, separator, value):
@@ -232,7 +241,7 @@ def redact(text):
         separator = text[found.end(1):start]
         sensitive = SENSITIVE.search(name)
         value = START.match(text, start) if found.start() >= done and (sensitive or KEY_IN_CODE.search(name)) else None
-        if not value or found.group(4) in ("''", '""') or not sensitive and not mixed(value.group()):
+        if not value or found.group(4) in ("''", '""') or not sensitive and (not mixed(value.group()) or names_code(value.group())):
             continue
         quoted = any(mark in found.group(4) for mark in '\'"`')
         before = text[max(0, found.start() - 40):found.start()]
