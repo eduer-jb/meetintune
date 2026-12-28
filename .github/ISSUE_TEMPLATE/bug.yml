@@ -1,0 +1,38 @@
+name: Something does not work
+description: A failure of the panel, the transcription or an agent. / Un fallo del panel, la transcripción o un agente.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Do not paste what was said in a meeting, code of your company, keys, `sessions.json`, `access-key` or the entry link of the panel. If it is a vulnerability, [report it in private](https://github.com/eduer-jb/meetintune/security/advisories/new).
+
+        **Esto es público.** No pegues lo que se dijo en una reunión, código de tu empresa, claves, `sessions.json`, `access-key` ni el enlace de entrada del panel. Si es una vulnerabilidad, repórtala en privado con ese mismo enlace. Puedes escribir en español.
+  - type: textarea
+    attributes:
+      label: What happens, and what you expected
+      description: With the steps to see it again. Use an invented question and folder.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version of Meet in Tune
+      description: "`meetintune --version`, or `python3 assistant.py --version`"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: System and browser
+      placeholder: macOS 15, Chrome 143
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Agent and transcription engine, with their versions
+      placeholder: Claude Code 2.1, Whisper small
+  - type: checkboxes
+    attributes:
+      label: Before you send it
+      options:
+        - label: I removed private data from the text and the screenshots. / Quité los datos privados del texto y de las capturas.
+          required: true
