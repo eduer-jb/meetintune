@@ -1,0 +1,21 @@
+name: An idea or a question
+description: Something you miss, or do not understand. / Algo que echas de menos o que no entiendes.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Do not paste what was said in a meeting, code of your company, keys, `sessions.json`, `access-key` or the entry link of the panel. If it is a vulnerability, [report it in private](https://github.com/eduer-jb/meetintune/security/advisories/new).
+
+        **Esto es público.** No pegues lo que se dijo en una reunión, código de tu empresa, claves, `sessions.json`, `access-key` ni el enlace de entrada del panel. Si es una vulnerabilidad, repórtala en privado con ese mismo enlace. Puedes escribir en español.
+  - type: textarea
+    attributes:
+      label: What you need, and in what situation
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Before you send it
+      options:
+        - label: I removed private data from the text and the screenshots. / Quité los datos privados del texto y de las capturas.
+          required: true

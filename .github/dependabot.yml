@@ -5,3 +5,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A version with something malicious is usually found and withdrawn within days.
+    cooldown:
+      default-days: 7

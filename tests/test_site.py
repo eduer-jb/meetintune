@@ -59,7 +59,7 @@ class SiteTests(unittest.TestCase):
         version = re.search(r"__version__ = '([^']+)'", source).group(1)
         pages = DOCUMENTS + ('site/index.html', 'site/es/index.html')
         named = {(name, found) for name in pages
-                 for found in re.findall(r'meetintune\.git@v([\w.]+\w)', (ROOT / name).read_text(encoding='utf-8'))}
+                 for found in re.findall(r'(?:meetintune\.git@|git clone --branch )v([\w.]+\w)', (ROOT / name).read_text(encoding='utf-8'))}
         self.assertEqual({found for _, found in named}, {version}, named)
 
 

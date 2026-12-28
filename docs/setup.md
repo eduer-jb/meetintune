@@ -33,7 +33,10 @@ curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper
    cd ~/Library/Application\ Support/MeetInTune/models
    curl -fL -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
    curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+   shasum -a 256 *.bin
    ```
+
+   The last line shows the hash of each file: compare it with the ones in [SECURITY.md](../SECURITY.md#verify-what-you-download).
 
 3. Check that the agent answers in the terminal. If it is not signed in, run `claude auth login`, `codex login`, `agy login`, `copilot login` or `opencode auth login`.
 
@@ -42,7 +45,7 @@ curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper
 The first time, download the project. In the terminal, go to the folder where you want to keep it and run:
 
 ```sh
-git clone https://github.com/eduer-jb/meetintune.git
+git clone --branch v1.0.0 https://github.com/eduer-jb/meetintune.git
 cd meetintune
 python3 assistant.py --profile --open
 ```

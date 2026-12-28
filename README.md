@@ -56,7 +56,7 @@ meetintune --profile --open
 uvx --from git+https://github.com/eduer-jb/meetintune.git@v1.0.0 meetintune --profile --open
 ```
 
-From a copy of the repository, `pipx install .` works. The package installs nothing else: Meet in Tune only uses the Python standard library. It is not on PyPI yet.
+From a copy of the repository, `pipx install .` works. The package installs nothing else: Meet in Tune only uses the Python standard library. It is not on PyPI: a package with this name there is not this project, so do not run `pip install meetintune`.
 
 To remove it, see [Uninstall](docs/setup.md#uninstall).
 
