@@ -237,7 +237,12 @@ def open_url(url):
     return webbrowser.open(url)
 
 
-def choose_folder(name=NAME, run=subprocess.run, which=shutil.which):
+def on_path(program):
+    """Path of a program of the system. A relative entry of `PATH` would take it from the folder the panel was opened in."""
+    return shutil.which(program, path=os.pathsep.join(filter(os.path.isabs, os.get_exec_path())))
+
+
+def choose_folder(name=NAME, run=subprocess.run, which=on_path):
     """Shows the folder picker of the system and returns the chosen path ('' if it was cancelled).
 
     Raises OSError if the system offers no picker: the panel then asks to type the path.
@@ -274,7 +279,7 @@ TERMINALS = (('x-terminal-emulator', ['-e']), ('gnome-terminal', ['--']), ('kons
              ('xfce4-terminal', ['-x']), ('kitty', []), ('alacritty', ['-e']), ('xterm', ['-e']))
 
 
-def terminal_command(script, name=NAME, which=shutil.which):
+def terminal_command(script, name=NAME, which=on_path):
     """Command that opens a terminal window and runs the given script in it (macOS and Linux)."""
     if name == 'macos':
         # macOS opens .command files in Terminal without asking for automation permission.

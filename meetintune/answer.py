@@ -64,7 +64,10 @@ SECRET_FILES = ('**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/*.p12', '**/
                 '**/credentials*', '**/secrets*', '**/id_rsa*', '**/id_ed25519*', '**/.netrc', '**/.npmrc',
                 '**/.pypirc', '**/.aws/**', '**/.ssh/**', '**/.envrc', '**/.dev.vars', '**/.git-credentials',
                 '**/id_ecdsa*', '**/*.jks', '**/*.tfstate', '**/*.tfstate.*', '**/*.tfvars', '**/kubeconfig',
-                '**/.kube/config', '**/service-account*.json')
+                '**/.kube/config', '**/service-account*.json', '**/*.env', '**/.env-*', '**/.env_*', '**/env.production',
+                '**/env.prod', '**/secret.yml', '**/secret.yaml', '**/secret.json', '**/secret.toml', '**/secret.txt',
+                '**/.htpasswd', '**/.pgpass', '**/.my.cnf', '**/.docker/config.json', '**/.vault-token', '**/id_dsa*',
+                '**/*.ppk', '**/*.kdbx', '**/*.tfvars.json')
 CAN_READ_SECRETS = ('The person turned on the "Secret files" permission in this session: you may read .env, keys and '
                     'credentials in the folder and quote their value if the question asks for it.')
 # The instructions are in English; without this the agent would answer in English to a meeting in Spanish.
@@ -113,7 +116,7 @@ def shown(answer, context):
 
     With "Folder only" nobody opened a page: an answer whose source is one comes from the memory of the agent, not from evidence.
     """
-    if answer and getattr(context, 'sources', 'folder') == 'folder' and PAGE.match(str(answer.get('source') or '')):
+    if answer and getattr(context, 'sources', 'folder') == 'folder' and PAGE.match(str(answer.get('source') or '')[:MAX_TEXT]):
         return None
     if not answer:
         return answer

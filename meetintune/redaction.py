@@ -1,5 +1,6 @@
 """Hides credentials in what is shown and saved: known formats, and values assigned to the name of a secret."""
 import re
+import unicodedata
 
 from .i18n import N_, t
 
@@ -39,14 +40,19 @@ KEY_OF_DATA = re.compile(r'cach[eé]|idempotenc|primari|for[aá]ne|partici[oó]n
 NAME_OF_SOMETHING = re.compile(r'[\w.]+\(.*|v?\d+(?:\.\d+)+[\w.-]*|(?-i:[A-Z]{2,10})-\d+|(?:postgres(?:ql)?|mysql|python|node|java|ruby|rails|php|windows)[\d.]+', re.IGNORECASE)
 # `password: abc`, alone in its line: there even a short value is one.
 ALONE = re.compile(r"""(?im)^([ \t]*['"]?((?:[\w.-]*[_.-])?(?:passw(?:or)?d|pwd|contrase[nñ]a))['"]?[ \t]*[:=][ \t]*)(['"]?)([^\s'"$<{,;]{3,5})\3(?=[ \t]*,?[ \t]*\r?$)""")
+# `<password>S3cret99</password>`, as Maven and other files in XML write it.
+ELEMENT = re.compile(r'(<((?:[\w.-]{0,40}[_.-])?(?:password|passphrase|secret|token|api[_-]?key|(?:private|access|secret)[_-]?key|\w{1,20}(?:Password|Passphrase|Secret|Token|Key)))>\s*)([^\s<$][^\s<]{3,})(?=\s*</\2>)', re.IGNORECASE)
 # A name, its separator and the quotes that open the value; the name may be in bold or in the cell of a table. The name is
 # read whole and only once: starting again from each of its parts takes seconds on a long text with many hyphens.
 NAMED = re.compile(
     r"""(?<![\w.-])([\w.-]+)(?![\w.-])(?:([`'"*]*\s*(?:=>(?=\s*['"])|(?:\|\||\?\?)(?=\s*['"`])|:=|:-|=|:|\||\bes\b|\bis\b|→))\s*"""
     r"""|(['"]\s*,\s*(?:default\s*=\s*)?)(?=['"]))([`'"*]*)\s*""", re.IGNORECASE)
 SENSITIVE = re.compile(
-    r'secret|token|passw(?:or)?d|contrase[nñ]a|api[_-]?key|private[_-]?key|access[_-]?key|credential|clave'
+    r'secret|token|passw(?:or)?d|passphrase|contrase[nñ]a|api[_-]?key|private[_-]?key|access[_-]?key|credential|clave'
+    r'|(?<![^_.-])(?:db|root|admin|user|smtp|ftp)(?:pass|pwd)(?![^_])'
     r'|(?<![^_.-])(?:pass|pwd)(?![^_])|[\w.-]_(?:auth|key)$', re.IGNORECASE)
+# Code is full of these: `masterKey: Boolean(status)`. Only a value with letters and digits is one.
+KEY_IN_CODE = re.compile(r'(?:encryption|master|signing|account)key$', re.IGNORECASE)
 # A comma only ends a value before a space or another name: `password=x7,Kq9z` is one value.
 VALUE = r"""(?:[^\s`'",;]|[,;](?![\s,;`'"]|[\w.-]+\s*[=:]|$))"""
 WHOLE, START = re.compile(f'{VALUE}+'), re.compile(VALUE + '{6,400}')
@@ -55,7 +61,7 @@ SPOKEN = re.compile(r'\b(?:es|is)\b|\|', re.IGNORECASE)
 NUMBERS = re.compile(r'[\d\-–:.,]+')
 ITSELF = re.compile(r'(?:passw(?:or)?d|pass|pwd|contrase[nñ]a|secret|clave|token|api[_-]?key)$', re.IGNORECASE)
 AMOUNT = re.compile(r'max|min|num|count|total|limit', re.IGNORECASE)
-PASSWORD = re.compile(r'(?:passw(?:or)?d|pass|pwd|contrase[nñ]a|secret)$', re.IGNORECASE)
+PASSWORD = re.compile(r'(?:passw(?:or)?d|passphrase|pass|pwd|contrase[nñ]a|secret)$', re.IGNORECASE)
 # "settings/base.py:12" after the name of a secret is where it lives, not its value.
 CODE_FILE = (r'\.(?:py|pyi|rb|rake|erb|js|cjs|mjs|jsx|ts|tsx|vue|svelte|go|rs|java|kt|kts|scala|swift|m|c|h|cc|cpp|hpp|cs|php|ex|exs|'
              r'erl|clj|lua|dart|pl|r|jl|sh|bash|zsh|ps1|sql|graphql|proto|css|scss|html|haml|slim|md|mdx|rst|adoc|ipynb|gradle|'
@@ -192,6 +198,12 @@ def without_short(found, hidden):
     return found.group() if value.casefold() in DESCRIPTION or AMOUNT.search(name) else f'{before}{quote}{hidden}{quote}'
 
 
+def without_element(found, hidden):
+    before, name, value = found.groups()
+    named = SENSITIVE.search(name) and value.casefold() not in DESCRIPTION and (PASSWORD.search(name) or mixed(value))
+    return f'{before}{hidden}' if named and not CITATION.fullmatch(value) else found.group()
+
+
 def is_said(name, of, value):
     """Whether a sentence such as "la clave del wifi es Oficina2024" gives the value, and not something about it."""
     bare = value.rstrip('.,;:)]}!?*_…')
@@ -206,17 +218,21 @@ def is_said(name, of, value):
 def redact(text):
     """Hides credentials with a known format and values assigned to the name of a secret."""
     hidden = t(REDACTED)
+    if '\u0303' in text:  # `contraseña` with the tilde as a character of its own, as macOS writes the names of files.
+        text = unicodedata.normalize('NFC', text)
     text = SECRET.sub(hidden, text)
     text = DATABASE.sub(lambda found: f'{found.group(1)}{hidden}', text)
     text = LOGIN.sub(lambda found: without_login(found, hidden), text)
     text = OF_SOMETHING.sub(lambda found: f'{found.group(1)}{hidden}' if is_said(*found.groups()[1:]) else found.group(), text)
+    text = ELEMENT.sub(lambda found: without_element(found, hidden), text)
     text = ALONE.sub(lambda found: without_short(found, hidden), text)
     parts, done = [], 0
     for found in NAMED.finditer(text):
         name, start = found.group(1), found.end()
         separator = text[found.end(1):start]
-        value = START.match(text, start) if found.start() >= done and SENSITIVE.search(name) else None
-        if not value or found.group(4) in ("''", '""'):
+        sensitive = SENSITIVE.search(name)
+        value = START.match(text, start) if found.start() >= done and (sensitive or KEY_IN_CODE.search(name)) else None
+        if not value or found.group(4) in ("''", '""') or not sensitive and not mixed(value.group()):
             continue
         quoted = any(mark in found.group(4) for mark in '\'"`')
         before = text[max(0, found.start() - 40):found.start()]

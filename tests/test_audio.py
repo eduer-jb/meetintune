@@ -364,6 +364,14 @@ class AudioTest(unittest.TestCase):
         self.assertEqual([event['text'] for event in transcript.read()], ['Which job syncs the users?'])
         self.assertEqual(transcript.read(), [])
 
+    def test_a_line_with_thousands_of_brackets_does_not_stop_the_transcript(self):
+        path = self.root / 'call_live.jsonl'
+        line = json.dumps({'type': 'final', 'text': 'Which job syncs the users?'}) + '\n'
+        path.write_text(line + '[' * 200_000 + '\n' + line)
+        transcript = Transcript(0, path)
+        self.assertEqual(len(transcript.read()), 2)
+        self.assertEqual(transcript.read(), [])
+
     def test_reads_a_transcript_written_again_with_more_text(self):
         path, positions = self.root / 'call_live.jsonl', self.root / 'transcripts.json'
         line = lambda text: json.dumps({'type': 'final', 'text': text}) + '\n'

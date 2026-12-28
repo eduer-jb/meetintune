@@ -55,6 +55,11 @@ SECRETS = [
     ('curl "https://x.com/?token=abc123def"', 'abc123'), ('contrasena=correcthorse', 'correct'), ('aws pass: correcthorse', 'correct'),
     ('token: a8f3k29dkq02 caduca', 'a8f3'), ("SecretKey = 'django-insecure-9x8y7z6w5v'", 'django'),
     ('client_secret: "abcdefghijk"', 'abcdef'),
+    # Names written together, in XML, and with the tilde of the ñ as a character of its own.
+    ('encryptionKey: "a8f3k29dkq02"', 'a8f3'), ('masterKey = "a8f3k29dkq02"', 'a8f3'), ("signingKey: 'a8f3k29dkq02'", 'a8f3'),
+    ('AccountName=x;AccountKey=a8f3k29dkq02==;EndpointSuffix=core', 'a8f3'), ('passphrase: hunter2x', 'hunter2x'), ('dbpass=hunter2x', 'hunter2x'),
+    ('<password>hunter2x</password>', 'hunter2x'), ('<password>correcthorse</password>', 'correct'), ('<accessToken>a8f3k29dkq02</accessToken>', 'a8f3'),
+    ('contrasen\u0303a: hunter2x', 'hunter2x'), ('La contrasen\u0303a es hunter2x', 'hunter2x'),
     # The value used when the variable is missing, and texts inside the code that makes the value.
     ("SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-9x8y7z6w5v')", 'insecure'),
     ("SECRET_KEY = os.environ.get('SECRET_KEY', 'changeme')", 'changeme'), ("process.env.API_KEY || 'a8f3k29dkq02'", 'a8f3'),
@@ -101,12 +106,15 @@ NORMAL = [
     'La clave del sprint es PROJ-1234', 'docker run --name mysql -p3306:3306', 'docker run --name=mysql -p127.0.0.1:3306:3306 x',
     'find /var/lib/mysql -perm 600', 'find /etc/mysql -print0 | xargs ls', 'docker run --rm curlimages/curl -u 1000:1000', 'curl --user-agent foo:bar1 x', 'http-server -a localhost:8080', 'mysql -h db -port 3306',
     'mysql -p"$DB_PASS" app', 'curl -u ana:"$PASS" https://x.co', 'password: bool', 'max_password: 128', 'self._password = value',
+    '<password>${env.DB_PASSWORD}</password>', '<password>string</password>', '<token>opaque</token>', '<monkey>capuchin1</monkey>',
+    'MasterKey = "master_key",', 'signingKey: Boolean(status?.hasSigning),', 'type SigningKey = CertSigningKey | RsaSigningKey;',
+    'masterKey = os.environ["MASTER_KEY"]', 'encryptionKey: string;', 'passphrase: required', 'const signingKey = await loadKey();',
     'La clave del cifrado es AES-256-GCM', 'password: str', '  password: nil', 'password: text',
 ]
 # They get through, and SECURITY.md says so.
 KNOWN_LIMITS = [
     'the database password is hunter', 'Authorization: Token abcdefgh', 'key = a8f3k29dkq02', 'postgres://user:pa/ss@host/db', 'el token es abc12',
-    'password = getpass(correcthorse)', 'the password is correcthorse',
+    'the password (hunter2x)', 'password = getpass(correcthorse)', 'the password is correcthorse',
 ]
 
 
@@ -144,7 +152,7 @@ class RedactionTest(unittest.TestCase):
     def test_a_long_odd_text_does_not_stop_the_answer(self):
         began = time.monotonic()
         for part in ('a-', 'a.', 'token', 'token:', 'token=', 'token = f(', 'a://b:', 'eyJ-', 'eyJaaaaaaaaaaa.', '-----BEGIN ', 'token   ', 'token=a,',
-                     'mysql ', 'mysql -p ', 'curl -u ', 'clave de ', 'password: \n', 'token=a.a.a.', 'token: Aa', 'token || "aaaaaa" ', '`"', 'token.py:a.', ' ', '_key', 'Aa', '"token", '):
+                     'mysql ', 'mysql -p ', 'curl -u ', 'clave de ', 'password: \n', 'token=a.a.a.', 'token: Aa', 'token || "aaaaaa" ', '`"', 'token.py:a.', '<password>', '<password>a</', ' ', '_key', 'Aa', '"token", '):
             for before in ('', 'token: ', 'x://'):
                 redact(before + part * (20_000 // len(part)))
         reason_from(subprocess.CompletedProcess([], 1, '', 'a-' * 10_000))

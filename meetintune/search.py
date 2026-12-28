@@ -20,6 +20,8 @@ SHOWN_FILES = 25
 SHOWN_LINES = 3
 # Enough to choose what to open; each query pays for this text.
 MAX_TEXT = 12_000
+# A name with a line break would write lines of its own in the message for the agent.
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]')
 MARKS = re.compile(r'[\u0300-\u036f]')
 SECRETS = tuple(pattern.replace('**/', '*/').lower() for pattern in SECRET_FILES)
 
@@ -54,7 +56,8 @@ def files(folder, secrets, deadline):
                 if seen > MAX_FILES or time.monotonic() > deadline:
                     return
                 name = f'{place}/{entry.name}' if place else entry.name
-                if entry.is_symlink() or getattr(entry, 'is_junction', bool)() or (not secrets and is_secret(name)):
+                if (CONTROL.search(entry.name) or entry.is_symlink() or getattr(entry, 'is_junction', bool)()
+                        or (not secrets and is_secret(name))):
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     if not entry.name.startswith('.') and entry.name.lower() not in SKIPPED:

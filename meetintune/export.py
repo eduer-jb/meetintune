@@ -64,12 +64,12 @@ def entry(number, question, blocks=False):
     if answer.get('original'):
         # The answer was asked for in another language: the heading is the question heard and the translated one goes here.
         parts.append(t('Translated question: {question}', question=without_images(one_line(answer['question']))))
-    parts.append(without_images(lines(answer['answer']).strip()))
+    parts.append(without_images(without_drawings(lines(answer['answer']).strip())))
     if answer.get('source'):
         parts.append(t('Source: {source}', source=code(answer['source'])))
     excerpt = lines(answer.get('excerpt') or '').strip('\n')
     if excerpt.strip():
-        excerpt = without_tags(excerpt).replace('![', '!&#91;') if blocks else excerpt
+        excerpt = IMAGE.sub(r'!\1&#91;', without_tags(excerpt)) if blocks else excerpt
         # The fence is longer than any run of backticks in the excerpt, so the excerpt does not cut it.
         fence = '`' * max(3, 1 + longest_backticks(excerpt))
         parts.append(f'{fence}\n{excerpt}\n{fence}')
@@ -88,13 +88,29 @@ CODE_SPAN = re.compile(r'(?<![`\\])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)')
 LOADING = re.compile(r'\\*<(?=[A-Za-z][\w:-]*[\s/]|(?:style|script)\b)', re.IGNORECASE)
 
 
+# With `!\\[`, some viewers still see an image when the bracket closes a link around it.
+IMAGE = re.compile(r'!(\\*)\[')
+# The line that opens a block of code, also inside a quote or a list, and what follows its marks.
+FENCE = re.compile(r'^([ \t>*+\-\d.)]*(?:`{3,}(?=[^`\n]*$)|~{3,}))[ \t]*(\S[^\n]*)$', re.MULTILINE)
+LANGUAGE = re.compile(r'\w[\w+#.-]*')
+DRAWN = re.compile(r'mermaid|plantuml|puml|graphviz|kroki', re.IGNORECASE)
+
+
+def without_drawings(text):
+    """Leaves the diagrams as text: a viewer that draws them would fetch the images they name."""
+    def opening(found):
+        language = LANGUAGE.match(found.group(2))
+        return found.group(1) + (language.group() if language and not DRAWN.search(found.group(2)) and '&' not in found.group(2) else 'text')
+    return FENCE.sub(opening, text)
+
+
 def without_images(text):
     """Leaves `![…](…)` and HTML tags as text: a viewer would fetch what they point to, and tell its address, on opening."""
     parts, end = [], 0
     for span in CODE_SPAN.finditer(text):
         parts += [without_tags(text[end:span.start()]), LOADING.sub('&lt;', span.group(0))]
         end = span.end()
-    return ''.join([*parts, without_tags(text[end:])]).replace('![', '!&#91;')
+    return IMAGE.sub(r'!\1&#91;', ''.join([*parts, without_tags(text[end:])]))
 
 
 def lines(text):
