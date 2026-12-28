@@ -82,6 +82,10 @@ The first stable version.
 - Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.
+- More secret files are kept from the agent, such as `prod.env`, `secret.yml` or `.pgpass`, and more credentials are hidden: `encryptionKey`, `AccountKey=`, `passphrase:` and `<password>…</password>`.
+- The downloaded summary leaves diagrams as text, and one more way of writing an image: some viewers fetched what they name.
+- A transcript or an answer with thousands of brackets no longer stops the panel.
+- On Linux, the folder picker and the terminal are never taken from the folder where the panel was opened.
 - On Windows, opening the panel from the folder of a repository no longer runs a Python file of that repository, such as its own `argparse.py`.
 - The search for Antigravity finds words with accents, "Go deeper" opens OpenCode with the chosen model, and Codex answers keep their accents on Windows.
 

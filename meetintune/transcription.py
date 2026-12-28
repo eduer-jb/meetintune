@@ -46,7 +46,7 @@ class Transcript:
                 self.offset = handle.tell()
                 try:
                     event = json.loads(line)
-                except (ValueError, UnicodeError):
+                except (ValueError, UnicodeError, RecursionError):  # The last one: thousands of nested brackets.
                     continue
                 if isinstance(event, dict):
                     events.append(event)

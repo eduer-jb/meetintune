@@ -211,7 +211,25 @@ class AgentsTest(unittest.TestCase):
                 with patch.dict('os.environ', {name: 'x'}, clear=True):
                     self.assertTrue(system.open_url('http://127.0.0.1:1/'))
 
+    @unittest.skipIf(system.NAME == 'windows', 'the folder picker and the terminal of Linux')
+    def test_a_program_of_the_current_folder_is_not_the_one_of_the_system(self):
+        for place in ('bin', 'system'):
+            (self.root / place).mkdir()
+            (self.root / place / 'zenity').write_text('#!/bin/sh\n')
+            (self.root / place / 'zenity').chmod(0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        for path, found in (('bin::.', None), (f'bin:{self.root}/system', f'{self.root}/system/zenity')):
+            with patch.dict('os.environ', {'PATH': path}):
+                self.assertEqual(system.on_path('zenity'), found)
+
     # What each agent answers
+
+    def test_a_source_with_thousands_of_brackets_does_not_stop_the_panel(self):
+        context, began = Context.from_values(self.root), time.monotonic()
+        self.assertTrue(shown({'answer': 'a', 'source': '[' * 60_000}, context))
+        self.assertIsNone(shown({'answer': 'a', 'source': '[docs](https://example.com)'}, context))
+        self.assertLess(time.monotonic() - began, 1)
 
     def test_a_half_character_of_an_agent_can_be_saved(self):
         broken = json.loads('{"show": true, "question": "q", "answer": "cut \\ud83d", "source": ["a.py:1", "b.py:2"], "excerpt": "ok \\ud83d\\ude00"}')
