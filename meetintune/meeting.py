@@ -34,6 +34,8 @@ SAVE_AGAIN = 5  # Seconds between two tries.
 NO_ANSWER_LASTS = 600
 # Questions asked on their own in an hour. A meeting stays below; a transcript written to spend the account does not.
 MAX_AN_HOUR = 60
+# Seconds of each turn given to what was just heard: with thousands of questions at once, the panel still answers.
+TAKE_IN = .1
 TOO_MANY = N_('Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.')
 # Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
 LAST_PHRASES = 5
@@ -94,6 +96,7 @@ class Meeting:
         self.file_transcript = None
         self.inbox = deque(maxlen=24)
         self.heard = {}  # Each microphone generation that may still send audio.
+        self.unread = deque()  # What was heard and not looked at yet, with its session and its transcript.
         self.pending = deque()
         self.asked = deque(maxlen=MAX_AN_HOUR)  # When each of the latest questions was asked without anyone pressing Ask.
         self.reviewing = set()
@@ -471,6 +474,7 @@ class Meeting:
                 self.settle_heard_locked()
                 if self.state != 'idle':
                     self.read_questions_locked()
+                self.take_in_locked()
                 # What was already heard is asked even while listening is paused: the pause stops hearing, not answering.
                 while self.pending and len(self.reviewing) < 2:
                     # With the context it was heard with: a later change of folder, agent or permissions does not apply to it.
@@ -494,19 +498,37 @@ class Meeting:
             self.finish_locked(t('The transcript is no longer available.'))
             return
         self.inbox.clear()
-        for event in events:
-            kind = event.get('type')
+        self.unread.extend((event, self.session, self.transcript) for event in events
+                           if self.state != 'paused' or event.get('type') == 'end')
+
+    def take_in_locked(self):
+        until = time.monotonic() + TAKE_IN
+        while self.unread and time.monotonic() < until:
+            event, session, transcript = self.unread.popleft()
+            kind, text = event.get('type'), event.get('text')
             if kind == 'end':
-                self.finish_locked(t('The meeting ended.'))
-                break
-            text = event.get('text')
-            if self.state == 'paused' or not isinstance(text, str) or kind not in ('final', 'question'):
+                if self.state != 'idle' and transcript is self.transcript:
+                    self.unread.clear()
+                    self.finish_locked(t('The meeting ended.'))
+                continue
+            if not isinstance(text, str) or kind not in ('final', 'question'):
                 continue
             try:
-                for question in [text] if kind == 'question' else extract_questions(text, self.language):
-                    self.enqueue_locked(question)
+                if kind == 'final':
+                    found = [({'type': 'question', 'text': question}, session, transcript)
+                             for question in extract_questions(text, self.language)]
+                    self.unread.extendleft(reversed(found))
+                elif session is self.session:
+                    self.enqueue_locked(text)
+                elif session.id in self.sessions:
+                    session.reopen()
+                    self.enqueue_locked(text, session, session.context)
             except Exception as error:  # The rest of what was heard is still read.
                 system.log(f'{type(error).__name__}: {cleaned(error)}')
+
+    def has_room_locked(self):
+        """Whether the panel can still ask on its own in this hour."""
+        return len(self.asked) < MAX_AN_HOUR or time.monotonic() - self.asked[0] >= 3600
 
     def enqueue_locked(self, text, session=None, context=None):
         """Without `session`, the question belongs to the open one and its context."""
@@ -516,9 +538,16 @@ class Meeting:
         here = session is self.session
         same = [question for question in session.questions.values() if plain(question.text) == plain(text)]
         # A question already waiting for its query or its "Ask" button does not add another card when repeated.
-        if any(question.status in ('queued', 'processing', 'held') for question in same):
-            return
         ready = bool(context and context.agent in self.agents)
+        waiting = next((question for question in same if question.status in ('queued', 'processing', 'held')), None)
+        if waiting:
+            # One held by the limit of the hour, and not for being a filler, is asked if it is heard again when there is room.
+            if waiting.status == 'held' and waiting.note and ready and self.has_room_locked():
+                waiting.status, waiting.note, waiting.agent = 'queued', '', context.agent
+                self.asked.append(time.monotonic())
+                self.pending.append((waiting, session, context))
+                self.persist_locked()
+            return
         # Without an agent there is nothing new to do with a question already on the list.
         if not ready and any(question.status == 'detected' for question in same):
             return
@@ -545,7 +574,7 @@ class Meeting:
             question.translation, question.origin, question.checked = known.translation, origin, known.checked
         elif held:
             pass
-        elif ready and len(self.asked) == MAX_AN_HOUR and time.monotonic() - self.asked[0] < 3600:
+        elif ready and not self.has_room_locked():
             question.status, question.note = 'held', t(TOO_MANY)
         elif ready:
             self.asked.append(time.monotonic())

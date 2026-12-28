@@ -70,7 +70,7 @@ def entry(number, question, blocks=False):
         parts.append(t('Source: {source}', source=code(answer['source'])))
     excerpt = lines(answer.get('excerpt') or '').strip('\n')
     if excerpt.strip():
-        excerpt = IMAGE.sub(r'!\1&#91;', without_tags(excerpt)) if blocks else excerpt
+        excerpt = IMAGE.sub(r'!\1&#91;', without_drawings(without_tags(excerpt))) if blocks else excerpt
         # The fence is longer than any run of backticks in the excerpt, so the excerpt does not cut it.
         fence = '`' * max(3, 1 + longest_backticks(excerpt))
         parts.append(f'{fence}\n{excerpt}\n{fence}')
@@ -91,8 +91,8 @@ LOADING = re.compile(r'\\*<(?=[A-Za-z][\w:-]*[\s/]|(?:style|script)\b)', re.IGNO
 
 # With `!\\[`, some viewers still see an image when the bracket closes a link around it.
 IMAGE = re.compile(r'!(\\*)\[')
-# The line that opens a block of code, also inside a quote or a list, and what follows its marks.
-FENCE = re.compile(r'^([ \t>*+\-\d.)]*(?:`{3,}(?=[^`\n]*$)|~{3,}))[ \t]*(\S[^\n]*)$', re.MULTILINE)
+# The line that opens a block of code, also inside a quote, a list or a task, and what follows its marks.
+FENCE = re.compile(r'^((?:[ \t>*+\-\d.)]|\[[ xX]\][ \t])*(?:`{3,}(?=[^`\n]*$)|~{3,}))[^\S\n]*(\S[^\n]*)$', re.MULTILINE)
 LANGUAGE = re.compile(r'\w[\w+#.-]*')
 DRAWN = re.compile(r'mermaid|plantuml|puml|graphviz|kroki', re.IGNORECASE)
 

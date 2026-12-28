@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import stat
 import tempfile
 import time
 from dataclasses import dataclass
@@ -31,6 +32,9 @@ PERMISSIONS = ('secrets', 'links', 'extensions', 'broad')
 # Limit when checking links: a larger folder cannot be checked in time before each query.
 MAX_ENTRIES = 300_000
 LINK_CHECKS = {}
+# The settings of a repository are far smaller.
+MAX_SETTINGS = 1_000_000
+WORKTREE = re.compile(r'(?im)(?:^|\])[^\S\n]*worktree[^\S\n]*=([^\n]*)')
 
 
 # Files with which a repository tells an agent to run programs: hooks, plugins, and MCP and language servers.
@@ -39,7 +43,7 @@ HOOK_SETTINGS = ('.github/copilot/settings.json', '.github/copilot/settings.loca
 HOOK_KEYS = ('hooks', 'mcpServers', 'enabledPlugins', 'extraKnownMarketplaces')
 # Each agent reads its own files; the ones in HOOK_SETTINGS only count for Copilot, and with one of HOOK_KEYS.
 BROUGHT = {
-    'copilot': ('.github/hooks/*', '.github/extensions/*', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
+    'copilot': ('.github/hooks/*.[jJ][sS][oO][nN]', '.github/extensions/*/*', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
     'antigravity': tuple(f'{folder}/{name}' for folder in ('.agents', '.agent', '_agents', '_agent')
                          for name in ('hooks.json', 'mcp_config.json', 'plugins.json', 'plugins/*')),
 }
@@ -50,19 +54,49 @@ def readable(text):
     return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
 
 
+def small_text(path):
+    """Text of an ordinary file. Reading a pipe would never end, and a huge file would fill the memory: an archive can bring both."""
+    about = path.stat()
+    if not stat.S_ISREG(about.st_mode) or about.st_size > MAX_SETTINGS:
+        raise ValueError(f'{path.name} is not an ordinary file')
+    return path.read_text(encoding='utf-8')
+
+
+def is_data(git, shared=None):
+    """Whether the folder `git` has what git asks of a repository; the objects of a worktree are in the `shared` one."""
+    shared = shared or git
+    # Git does not accept a `HEAD` that is a link, unless it points to a branch, nor folders it cannot enter.
+    return (not (git / 'HEAD').is_symlink() and bool(re.match(r'ref: refs/\S|[0-9a-f]{40}', small_text(git / 'HEAD')))
+            and all((shared / name).is_dir() and os.access(shared / name, os.X_OK) for name in ('objects', 'refs')))
+
+
+def other_root(git):
+    """The folder that the settings in `git` name as the root of the repository, as text; '' if they name none."""
+    texts = [small_text(git / name) for name in ('config', 'config.worktree') if os.path.lexists(git / name)]
+    named = [found for text in texts for found in WORKTREE.findall(text)]
+    return named[-1].strip().strip('"') if named else ''
+
+
 def is_a_root(git):
     """Whether git takes `git` for the data of a repository whose root is the folder it is in.
 
-    An empty one, a half made one, a file, or one that names another folder as its root (`core.worktree`) does not end the search
-    of git, nor that of Copilot: they go on to the folders above. A downloaded archive can bring any of them.
+    An empty one, a half made one, or one that names another folder as its root (`core.worktree`) does not end the search of git,
+    nor that of Copilot: they go on to the folders above. A downloaded archive can bring any of them.
     """
     try:
-        head = (git / 'HEAD').read_text(encoding='utf-8')
-        settings = (git / 'config').read_text(encoding='utf-8') if (git / 'config').exists() else ''
+        if git.is_dir():
+            return is_data(git) and not os.path.lexists(git / 'commondir') and not other_root(git)
+        # A worktree or a submodule keeps its data in another folder, which names this one too.
+        found = re.fullmatch(r'gitdir: ([^\n]+)\s*', small_text(git))
+        data = git.parent / found.group(1) if found else git
+        if (data / 'gitdir').is_file():
+            back = data / small_text(data / 'gitdir').strip()
+            return (os.path.realpath(back) == os.path.realpath(git) and not other_root(data)
+                    and is_data(data, data / small_text(data / 'commondir').strip()))
+        named = other_root(data)
+        return bool(named) and os.path.realpath(data / named) == os.path.realpath(git.parent) and is_data(data)
     except (OSError, ValueError):
         return False
-    return bool(re.match(r'ref: refs/\S|[0-9a-f]{40}', head) and (git / 'objects').is_dir() and (git / 'refs').is_dir()
-                and not (git / 'commondir').exists() and 'worktree' not in settings.lower())
 
 
 def repository(workspace):
@@ -87,12 +121,12 @@ def brought_extensions(workspace, agent='copilot'):
         for pattern in BROUGHT[agent]:
             try:
                 if any(base.glob(pattern)):
-                    return pattern.replace('/*', '')
+                    return pattern.split('/*')[0]
             except OSError:
                 return pattern  # Unreadable here does not mean the agent cannot read it.
         for name in HOOK_SETTINGS if agent == 'copilot' else ():
             try:
-                settings = json.loads((base / name).read_text(encoding='utf-8'))
+                settings = json.loads(small_text(base / name))
             except FileNotFoundError:
                 continue
             except (OSError, ValueError):

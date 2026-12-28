@@ -11,6 +11,8 @@ from meetintune.redaction import redact
 RANDOM = 'a1B2c3D4e5'
 # A text and the part of it nobody may see.
 SECRETS = [
+    ('<password encoding="plain">S3cret99</password>', 'S3cret99'), ('<password><![CDATA[S3cret99]]></password>', 'S3cret99'),
+    ('masterKey: "Password1x"', 'Password1x'),
     ('OPENAI_API_KEY=sk-proj-' + RANDOM * 4, 'sk-proj'), ('sk-ant-api03-' + RANDOM * 4, RANDOM), ('usa ghp_' + RANDOM * 4, RANDOM),
     ('github_pat_' + RANDOM * 4, RANDOM), ('gho_' + RANDOM * 4, RANDOM), ('glpat-' + RANDOM * 2, RANDOM),
     ('AKIAIOSFODNN7EXAMPLE', 'IOSFODNN7'), ('AIza' + RANDOM * 4, RANDOM), ('xoxb-123456789012-' + RANDOM, RANDOM),
@@ -73,6 +75,8 @@ SECRETS = [
 ]
 # What a person needs to read: where the answer comes from, code without values, and sentences.
 NORMAL = [
+    'encryptionKey: AES-256-GCM', '| masterKey | varchar(255) |', 'signingKey: SigningKeyV2Config', 'accountKey: "customer_id_v2"',
+    'masterKey: Boolean(status1)',
     'src/auth/token_service.py:create_token', 'src/auth/token.ts:L120-L135', 'src/auth/token.ts:120',
     'app/services/token_service.rb:TokenService#create', 'auth/password.go:HashPassword()', 'auth/password.go:HashPassword:42',
     'tests/test_token.py::test_creates_token', 'src/auth/token_service.py:create_token, línea 40',
