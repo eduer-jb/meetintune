@@ -152,13 +152,20 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             """The panel says its language on every request: the messages of the reply come in it."""
             i18n.use(self.headers.get('X-MeetInTune-Language'))
 
+        def refuse(self):
+            """In the language of who asks, without changing the one of the panel: without the key nothing is changed."""
+            language = self.headers.get('X-MeetInTune-Language')
+            known = language if language in i18n.LANGUAGES else i18n.current()
+            self.json_reply({'error': i18n.translated(NO_KEY, known)}, 401)
+
         def has_key(self):
             """`Host` and `Origin` only stop other pages: another program on the computer can fake them, not the key."""
             given = self.headers.get('X-MeetInTune-Key') or ''
             return key is None or hmac.compare_digest(given.encode(), key.encode())
 
         def do_GET(self):
-            self.speak()
+            if self.valid_host() and self.has_key():
+                self.speak()
             # Another page cannot ask for panel data or force a download: the browser declares the origin.
             foreign = self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none')
             page = self.path.partition('?')[0]
@@ -171,7 +178,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             elif not self.valid_host() or (foreign and self.path.startswith('/api/')):
                 self.send_error(403)
             elif self.path.startswith('/api/') and not self.has_key():
-                self.json_reply({'error': t(NO_KEY)}, 401)
+                self.refuse()
             elif page in ASSETS:
                 name, kind = ASSETS[page]
                 self.reply((ROOT / name).read_bytes(), kind)
@@ -193,14 +200,14 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                 self.reply(text.encode('utf-8', errors='replace'), 'text/markdown', download=name)
 
         def do_POST(self):
-            self.speak()
             origin = f'http://127.0.0.1:{self.server.server_port}'
             if not self.valid_host() or self.headers.get('Origin') != origin:
                 self.send_error(403)
                 return
             if self.path != '/api/enter' and not self.has_key():
-                self.json_reply({'error': t(NO_KEY)}, 401)
+                self.refuse()
                 return
+            self.speak()
             try:
                 count = number(self.headers.get('Content-Length', '0'))
                 if self.path == '/api/audio':
