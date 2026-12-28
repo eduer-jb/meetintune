@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -11,6 +12,12 @@ from .i18n import t
 TRANSCRIBER = Path.home() / 'Library/Application Support/MeetingTranscriber'
 
 
+def mark_of(handle, offset):
+    start = max(0, offset - 1024)
+    handle.seek(start)
+    return hashlib.sha256(handle.read(offset - start)).hexdigest()[:16] if offset else ''
+
+
 class Transcript:
     def __init__(self, cutoff, explicit_path=None, positions=None):
         """`positions` is the file that remembers how far a given transcript was read, for when the panel starts again."""
@@ -18,7 +25,8 @@ class Transcript:
         self.explicit_path = explicit_path
         self.positions = positions
         self.path = None
-        self.offset = self.saved().get(str(explicit_path), 0) if explicit_path else 0
+        # `mark` tells the text right before the offset: if it is another one, the file was written again.
+        self.offset, self.mark = self.saved().get(str(explicit_path), (0, '')) if explicit_path else (0, '')
 
     def read(self):
         if self.path is None:
@@ -28,7 +36,7 @@ class Transcript:
         events = []
         before = self.offset
         with self.path.open('rb') as handle:
-            if handle.seek(0, 2) < self.offset:
+            if handle.seek(0, 2) < self.offset or self.mark != mark_of(handle, self.offset):
                 self.offset = 0  # The file was cut or written again: what it has now is new.
             handle.seek(self.offset)
             for _ in range(256):
@@ -42,6 +50,7 @@ class Transcript:
                     continue
                 if isinstance(event, dict):
                     events.append(event)
+            self.mark = mark_of(handle, self.offset)
         if self.offset != before and self.explicit_path:
             self.remember()
         return events
@@ -51,14 +60,15 @@ class Transcript:
             saved = json.loads(self.positions.read_text(encoding='utf-8')) if self.positions else {}
         except (OSError, ValueError):
             return {}
-        return {path: offset for path, offset in saved.items() if type(offset) is int and offset >= 0} if isinstance(saved, dict) else {}
+        return {path: tuple(place) for path, place in saved.items() if isinstance(place, list) and len(place) == 2
+                and type(place[0]) is int and place[0] >= 0 and isinstance(place[1], str)} if isinstance(saved, dict) else {}
 
     def remember(self):
         if not self.positions:
             return
         saved = self.saved()
         saved.pop(str(self.explicit_path), None)
-        latest = dict([*saved.items(), (str(self.explicit_path), self.offset)][-20:])
+        latest = dict([*saved.items(), (str(self.explicit_path), (self.offset, self.mark))][-20:])
         path = None
         try:
             with tempfile.NamedTemporaryFile('w', dir=self.positions.parent, delete=False, encoding='utf-8') as handle:

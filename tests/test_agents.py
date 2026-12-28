@@ -13,7 +13,7 @@ from meetintune import i18n, system
 from meetintune.answer import AgentError, cleaned, reply_from, shown
 from meetintune.antigravity import Antigravity
 from meetintune.claude import Claude
-from meetintune.codex import Codex
+from meetintune.codex import Codex, outside, permissions
 from meetintune.context import Context
 from meetintune.copilot import Copilot
 from meetintune.followup import launch
@@ -180,6 +180,36 @@ class AgentsTest(unittest.TestCase):
             Codex('codex').ask(self.context, 'q')
         command = call.call_args.args[0]
         self.assertEqual(command[command.index('shell_environment_policy.inherit="core"') - 1], '-c')
+
+    def test_the_list_of_models_of_claude_leaves_no_conversation(self):
+        with patch('meetintune.claude.run_agent', return_value=ended()) as call, self.assertRaises(ValueError):
+            Claude('claude').models()
+        self.assertIn('--no-session-persistence', call.call_args.args[0])
+
+    @POSIX
+    def test_codex_is_denied_a_home_folder_that_is_a_link_and_the_real_one(self):
+        real, link = (self.root / 'disk').resolve(), self.root / 'home'
+        (real / 'project').mkdir(parents=True)
+        link.symlink_to(real)
+        with patch.object(Path, 'home', return_value=link):
+            places = outside()
+            self.assertLessEqual({link, real}, set(places))
+            profile = permissions(Context.from_values(link / 'project', agent='codex'), [link, real])
+            for place in (link, real):
+                self.assertIn(f'{json.dumps(str(place))}="deny"', profile)
+            # The home folder itself as context, with "Broad folder": denying its link would close it.
+            whole = permissions(Context.from_values(link, agent='codex', allow=['broad']), [link, real])
+            for place in (link, real):
+                self.assertNotIn(f'{json.dumps(str(place))}="deny"', whole)
+
+    def test_without_a_desktop_no_browser_of_the_terminal_is_opened(self):
+        with patch.object(system, 'NAME', 'linux'), patch('meetintune.system.webbrowser.open', return_value=True) as opened:
+            with patch.dict('os.environ', clear=True):
+                self.assertFalse(system.open_url('http://127.0.0.1:1/'))
+            opened.assert_not_called()
+            for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'BROWSER', 'WSL_DISTRO_NAME'):
+                with patch.dict('os.environ', {name: 'x'}, clear=True):
+                    self.assertTrue(system.open_url('http://127.0.0.1:1/'))
 
     # What each agent answers
 

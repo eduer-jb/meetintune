@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -283,9 +284,10 @@ class AudioTest(unittest.TestCase):
         model.write_bytes(b'm')
         vad.write_bytes(b'v')
 
-        def heard(text, detector):
+        def heard(text, detector, without_hint='(Ruido)'):
             def run(command, **_options):
-                Path(command[command.index('-of') + 1]).with_suffix('.txt').write_text(text, encoding='utf-8')
+                written = text if '--prompt' in command else without_hint
+                Path(command[command.index('-of') + 1]).with_suffix('.txt').write_text(written, encoding='utf-8')
             with patch('meetintune.whisper.subprocess.run', side_effect=run):
                 return Whisper(model, 'whisper-cli', detector).transcribe(recording(), '', 'es')
 
@@ -293,6 +295,15 @@ class AudioTest(unittest.TestCase):
         self.assertEqual((heard(question, vad), heard(echo, vad)), (question, ''))
         # Without the voice detector noise comes back as any part of the hint.
         self.assertEqual((heard(question, self.root / 'no-vad.bin'), heard(echo, self.root / 'no-vad.bin')), ('', ''))
+        # Said for real, it comes out again when Whisper listens without the hint.
+        self.assertEqual(heard(question, self.root / 'no-vad.bin', 'Qué job sincroniza los datos.'), question)
+        technical = '¿Cómo afecta la feature flag al backend?'
+        self.assertEqual(heard(technical, self.root / 'no-vad.bin', 'cómo afecta la peatura de fly al bacán.'), technical)
+        # The hint had taken the place of something else that was said.
+        self.assertEqual(heard(question, self.root / 'no-vad.bin', '¿Quién aprueba el presupuesto?'), '¿Quién aprueba el presupuesto?')
+        failed = subprocess.TimeoutExpired('whisper-cli', 25)
+        with patch('meetintune.whisper.run_whisper', side_effect=[question, failed]):
+            self.assertEqual(Whisper(model, 'whisper-cli', self.root / 'no-vad.bin').transcribe(recording(), '', 'es'), '')
 
     def test_deletes_the_audio_that_a_killed_panel_left(self):
         def folder(name, hours, *files):
@@ -352,6 +363,21 @@ class AudioTest(unittest.TestCase):
         path.write_text(line('Which job syncs the users?'))
         self.assertEqual([event['text'] for event in transcript.read()], ['Which job syncs the users?'])
         self.assertEqual(transcript.read(), [])
+
+    def test_reads_a_transcript_written_again_with_more_text(self):
+        path, positions = self.root / 'call_live.jsonl', self.root / 'transcripts.json'
+        line = lambda text: json.dumps({'type': 'final', 'text': text}) + '\n'
+        path.write_text(line('A short one.'))
+        transcript = Transcript(0, path, positions)
+        self.assertEqual(len(transcript.read()), 1)
+        longer = [f'Which job syncs the users of the plan {number}?' for number in range(40)]
+        path.write_text(''.join(map(line, longer)))
+        self.assertEqual([event['text'] for event in transcript.read()], longer)
+        path.write_text(''.join(map(line, reversed(longer))) + line('One more.'))
+        # Also when it was written again while the panel was closed.
+        again = Transcript(0, path, positions)
+        self.assertEqual(len(again.read()), 41)
+        self.assertEqual(again.read(), [])
 
 
 if __name__ == '__main__':

@@ -81,6 +81,28 @@ Dime si la flag está activa en producción.
 Cuéntanos por qué cambiamos de proveedor.
 Otra pregunta es cómo se factura el exceso de uso.
 
+[es subordinate]
+Cómo sabemos si es seguro borrar la tabla.
+Quién decide cuándo es el despliegue.
+Cómo validamos que un pago es duplicado.
+Cómo hacemos para que un cliente ya no reciba correos.
+En qué casos no se cobra el impuesto.
+Cómo se puede ver el historial de cambios.
+Me puedes decir el límite de peticiones.
+Qué éxito tuvo la campaña de correos.
+Quién es el responsable del módulo de pagos.
+Cómo sabemos cuánto es el descuento.
+Cómo manejamos un pago mientras es revisado por el banco.
+Cómo borramos los usuarios ya no activos.
+Quién aprueba los reembolsos es Laura o Pedro.
+Me puedes decir Laura, qué servicio envía los correos.
+Me puedes decir Laura, el límite de peticiones del servicio.
+¿En qué estábamos de acuerdo sobre los precios?
+En qué íbamos a guardar los archivos adjuntos.
+A que Jira subimos los errores.
+Cómo se puede ver en la pantalla de administración el historial de pagos.
+¿En qué estábamos guardando las sesiones antes de Redis?
+
 [es short]
 ¿Cuándo lanzamos?
 ¿Quién aprueba?
@@ -148,6 +170,14 @@ Otra pregunta es cómo se factura el exceso de uso.
 ¿La Sra. Ruiz ya tiene acceso al panel? => ¿La Sra. Ruiz ya tiene acceso al panel?
 
 [es statement]
+Cómo lo resolvimos fue con una cola.
+Quién es responsable del dominio es Laura.
+Quién hizo ese cambio ya no trabaja aquí.
+Dónde se generan los PDFs es en otro servidor.
+Cómo se puede ver en la gráfica el consumo bajó.
+De que funciona no tengo ninguna duda.
+Me puedes decir Juan, no hay problema.
+En qué estábamos, ah sí, en los permisos.
 Cuando hay un error el job lo reintenta tres veces.
 Como es viernes no vamos a desplegar nada.
 Quien puede ayudarte con eso es Marta.
@@ -171,6 +201,7 @@ Por que se cayó el servicio tuvimos que dar créditos.
 Como se puede ver en la gráfica el consumo bajó.
 
 [es exclamation]
+Qué éxito la presentación de ayer.
 Qué desastre con el servidor ayer.
 Qué lento está el internet hoy.
 Qué bueno que ya quedó listo el despliegue.
@@ -283,6 +314,9 @@ I mean, where is the client timeout configured.
 Hmm, who approves the releases.
 
 [en indirect]
+Who verifies that data is deleted.
+Who reported that checkout was down.
+Who decides that this is done.
 My question is when we clear the session cache.
 Let me know which table stores the refunds.
 Walk me through how the retry job works.
@@ -360,6 +394,7 @@ Does Mr. Smith have access to the panel? => Does Mr. Smith have access to the pa
 Do U.S. customers pay the same tax? => Do U.S. customers pay the same tax?
 
 [en statement]
+Who made that change is not here anymore.
 Which means the deadline moves to Friday.
 What matters most is latency.
 When the build passes the pipeline deploys to staging.

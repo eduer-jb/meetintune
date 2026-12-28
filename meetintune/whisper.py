@@ -88,16 +88,20 @@ class Whisper:
                     command.extend(['--prompt', prompt])
                 if self.vad.is_file():
                     command.extend(['--vad', '-vm', str(self.vad)])
-                try:
-                    subprocess.run(command, check=True, capture_output=True, timeout=25)
-                except subprocess.CalledProcessError:
-                    # Without free memory on the graphics card Whisper closes: the phrase is transcribed without the card.
-                    subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25)
-                written = output.with_suffix('.txt')
-                text = written.read_text(encoding='utf-8', errors='replace').strip()[:1500] if written.is_file() else ''
+                text = run_whisper(command, output)
                 # The voice detector already leaves noise empty: with it, a question like those of the hint is a real one.
                 hint = re.sub(r'[^.?]*\?', '', prompt) if self.vad.is_file() else prompt
-                return '' if echoes_vocabulary(text, hint) else text
+                if not echoes_vocabulary(text, hint):
+                    return text
+                # Somebody may have said just that: without the hint, a real phrase comes out again and noise does not.
+                start = command.index('--prompt')
+                try:
+                    again = run_whisper(command[:start] + command[start + 2:], output)
+                except subprocess.SubprocessError:
+                    return ''
+                if alike(text, again):
+                    return text  # With the hint, the technical terms are written better.
+                return '' if re.fullmatch(r'[\[(].*[\])]', again) else again
         except (OSError, subprocess.SubprocessError) as error:
             raise RuntimeError(t('Whisper could not transcribe the last audio chunk.')) from error
         finally:
@@ -122,6 +126,22 @@ def clear_leftovers(folder=None):
             path.rmdir()  # With anything else inside it fails, and the folder stays.
         except OSError:
             continue
+
+
+def run_whisper(command, output):
+    written = output.with_suffix('.txt')
+    written.unlink(missing_ok=True)
+    try:
+        subprocess.run(command, check=True, capture_output=True, timeout=25)
+    except subprocess.CalledProcessError:
+        # Without free memory on the graphics card Whisper closes: the phrase is transcribed without the card.
+        subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25)
+    return written.read_text(encoding='utf-8', errors='replace').strip()[:1500] if written.is_file() else ''
+
+
+def alike(text, other):
+    """Two transcriptions of the same voice. By letters: "feature flag" may come as "peatura de fly" without the hint."""
+    return SequenceMatcher(None, plain(text).replace(' ', ''), plain(other).replace(' ', ''), autojunk=False).ratio() >= .6
 
 
 def plain(text):
