@@ -67,4 +67,7 @@ Install the agents only from their official sources (the ones each guide links t
 - Up to the first build of 1.0.0, OpenCode kept its own management tools in a query: it could create a worktree of the repository or rename one of its sessions if a file or a question talked it into it. With an agent of yours that allowed everything, it could also write. Checked with OpenCode 2.5.1: now it only gets the tools for reading and, if the session asks for it, searching the web.
 - While a query lasts, the output of the agent is in a temporary file without a name, which the system deletes when it ends. On Windows, a program that an agent leaves running after it ends is not stopped.
 - Only one panel at a time can use the saved sessions. Where the disk does not support locks, as in some network folders, the panel says so and opens anyway: do not open two.
-- Copilot and OpenCode receive the question as a program argument: while the query lasts, another account on the machine can see it in the process list.
+- The arguments of a program are visible to other accounts on the machine, in the process list. If you share the computer with other accounts, take into account what travels that way:
+  - With Copilot and OpenCode, the question and the instructions of the query, while the query lasts.
+  - With "Go deeper", whatever the agent, the first message of the conversation: the question, the answer, its source and the code excerpt, for as long as that conversation stays open. The agents take the first message of a conversation only as an argument.
+  - With Whisper, the vocabulary of the session, while each phrase is transcribed. What was said does not appear.
