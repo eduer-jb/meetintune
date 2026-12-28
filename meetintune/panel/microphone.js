@@ -44,18 +44,10 @@ class LocalMicrophone {
     this.capture = capture;
     try {
       if (mode === 'meeting') await this.shareMeeting(media);
+      // Something stopped the capture while the person chose what to share.
+      if (capture.stopped) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
       this.onStatus(t('Preparing audio capture.'));
-      this.audio = new AudioContext({ sampleRate: 16000 });
-      await this.audio.audioWorklet.addModule('/microphone-worklet.js');
-      // The worklet reads one channel: the browser mixes the two of a stereo call into it.
-      this.node = new AudioWorkletNode(this.audio, 'meetintune-capture',
-        { outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
-      this.node.port.onmessage = (event) => {
-        if (event.data.samples) this.enqueue({ ...event.data, capture });
-        else if (event.data.stopped) capture.close?.();
-        else if (!capture.stopped) this.updateMeter(event.data);
-      };
-      this.node.onprocessorerror = () => this.disconnect(t('Audio processing was interrupted. Start listening again.'));
+      await this.prepare(capture, { sampleRate: 16000 });
       this.onStatus(t('Waiting for microphone permission.'));
       try {
         this.stream = await media.getUserMedia({ audio: {
@@ -67,7 +59,6 @@ class LocalMicrophone {
       }
       // Something stopped the capture while the browser asked for permission.
       if (!this.audio) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
-      // The node adds up its inputs: a single queue of sentences for your voice and everyone else's.
       for (const source of [this.stream, this.shared]) {
         if (!source) continue;
         const [track] = source.getAudioTracks();
@@ -75,9 +66,17 @@ class LocalMicrophone {
         // Sharing may have stopped while the browser asked for the microphone, before anyone was watching.
         if (track.readyState === 'ended') throw new Error(message);
         track.addEventListener('ended', () => this.disconnect(message), { once: true });
-        this.audio.createMediaStreamSource(new MediaStream([track])).connect(this.node);
       }
-      this.node.connect(this.audio.destination);
+      try {
+        this.connect();
+      } catch (error) {
+        if (error.name !== 'NotSupportedError') throw error;
+        // Firefox may refuse a microphone whose rate is not that of the audio: then the worklet converts it.
+        this.node.disconnect();
+        this.audio.close().catch(() => {});
+        await this.prepare(capture, {});
+        this.connect();
+      }
       await this.audio.resume();
       // The microphone or the shared audio ended meanwhile, and that already stopped the capture.
       if (!this.audio) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
@@ -92,6 +91,31 @@ class LocalMicrophone {
       if (error.name === 'NotReadableError') throw new Error(t('The microphone could not be opened. Close any other program that is using it and try again.'));
       throw error;
     }
+  }
+
+  async prepare(capture, options) {
+    const audio = new AudioContext(options);
+    this.audio = audio;
+    await audio.audioWorklet.addModule('/microphone-worklet.js');
+    // Something stopped the capture meanwhile.
+    if (this.audio !== audio) throw new Error(capture.message || t('Audio processing was interrupted. Start listening again.'));
+    // The worklet reads one channel: the browser mixes the two of a stereo call into it.
+    this.node = new AudioWorkletNode(audio, 'meetintune-capture',
+      { outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+    this.node.port.onmessage = (event) => {
+      if (event.data.samples) this.enqueue({ ...event.data, capture });
+      else if (event.data.stopped) capture.close?.();
+      else if (!capture.stopped) this.updateMeter(event.data);
+    };
+    this.node.onprocessorerror = () => this.disconnect(t('Audio processing was interrupted. Start listening again.'));
+  }
+
+  // The node adds up its inputs: a single queue of sentences for your voice and everyone else's.
+  connect() {
+    for (const source of [this.stream, this.shared]) {
+      if (source) this.audio.createMediaStreamSource(new MediaStream(source.getAudioTracks().slice(0, 1))).connect(this.node);
+    }
+    this.node.connect(this.audio.destination);
   }
 
   async shareMeeting(media) {
