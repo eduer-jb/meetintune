@@ -58,7 +58,8 @@ SECRETS = [
     ('token: a8f3k29dkq02 caduca', 'a8f3'), ("SecretKey = 'django-insecure-9x8y7z6w5v'", 'django'),
     ('client_secret: "abcdefghijk"', 'abcdef'),
     # Names written together, in XML, and with the tilde of the ñ as a character of its own.
-    ('encryptionKey: "a8f3k29dkq02"', 'a8f3'), ('masterKey = "a8f3k29dkq02"', 'a8f3'), ("signingKey: 'a8f3k29dkq02'", 'a8f3'),
+    ('masterKey: "kP9x(Qw7zL2m"', 'kP9x'), ('accountKey: "prod_7fKqLmZxWvTr"', '7fKq'), ('signingKey: whk_9aBcDeFgHiJkLm', '9aBc'),
+    ('masterKey: Md5Xk29fLqZ8r', 'Md5X'), ('encryptionKey: "a8f3k29dkq02"', 'a8f3'), ('masterKey = "a8f3k29dkq02"', 'a8f3'), ("signingKey: 'a8f3k29dkq02'", 'a8f3'),
     ('AccountName=x;AccountKey=a8f3k29dkq02==;EndpointSuffix=core', 'a8f3'), ('passphrase: hunter2x', 'hunter2x'), ('dbpass=hunter2x', 'hunter2x'),
     ('<password>hunter2x</password>', 'hunter2x'), ('<password>correcthorse</password>', 'correct'), ('<accessToken>a8f3k29dkq02</accessToken>', 'a8f3'),
     ('contrasen\u0303a: hunter2x', 'hunter2x'), ('La contrasen\u0303a es hunter2x', 'hunter2x'),
@@ -76,7 +77,7 @@ SECRETS = [
 # What a person needs to read: where the answer comes from, code without values, and sentences.
 NORMAL = [
     'encryptionKey: AES-256-GCM', '| masterKey | varchar(255) |', 'signingKey: SigningKeyV2Config', 'accountKey: "customer_id_v2"',
-    'masterKey: Boolean(status1)',
+    'masterKey: Boolean(status1)', 'accountKey: "oauth_2fa_id"', 'signingKey: sha256(user1)',
     'src/auth/token_service.py:create_token', 'src/auth/token.ts:L120-L135', 'src/auth/token.ts:120',
     'app/services/token_service.rb:TokenService#create', 'auth/password.go:HashPassword()', 'auth/password.go:HashPassword:42',
     'tests/test_token.py::test_creates_token', 'src/auth/token_service.py:create_token, línea 40',

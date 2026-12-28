@@ -154,9 +154,11 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
 
         def refuse(self):
             """In the language of who asks, without changing the one of the panel: without the key nothing is changed."""
+            self.json_reply({'error': self.in_their_language(NO_KEY)}, 401)
+
+        def in_their_language(self, message):
             language = self.headers.get('X-MeetInTune-Language')
-            known = language if language in i18n.LANGUAGES else i18n.current()
-            self.json_reply({'error': i18n.translated(NO_KEY, known)}, 401)
+            return i18n.translated(message, language if language in i18n.LANGUAGES else i18n.current())
 
         def has_key(self):
             """`Host` and `Origin` only stop other pages: another program on the computer can fake them, not the key."""
@@ -204,10 +206,12 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
             if not self.valid_host() or self.headers.get('Origin') != origin:
                 self.send_error(403)
                 return
-            if self.path != '/api/enter' and not self.has_key():
+            entering = self.path == '/api/enter'
+            if not entering and not self.has_key():
                 self.refuse()
                 return
-            self.speak()
+            if not entering:  # The code of the link is not checked yet.
+                self.speak()
             try:
                 count = number(self.headers.get('Content-Length', '0'))
                 if self.path == '/api/audio':
@@ -223,7 +227,12 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                 if self.path == '/api/enter':
                     if not entry:
                         raise ValueError(t(SPENT))
-                    self.json_reply(entry.redeem(values.get('code')))
+                    try:
+                        found = entry.redeem(values.get('code'))
+                    except ValueError as error:
+                        raise ValueError(self.in_their_language(str(error))) from None
+                    self.speak()
+                    self.json_reply(found)
                 elif self.path == '/api/sessions':
                     self.json_reply(self.change_sessions(values))
                 elif self.path == '/api/questions':

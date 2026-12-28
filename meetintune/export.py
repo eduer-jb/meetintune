@@ -95,6 +95,8 @@ IMAGE = re.compile(r'!(\\*)\[')
 FENCE = re.compile(r'^((?:[ \t>*+\-\d.)]|\[[ xX]\][ \t])*(?:`{3,}(?=[^`\n]*$)|~{3,}))[^\S\n]*(\S[^\n]*)$', re.MULTILINE)
 LANGUAGE = re.compile(r'\w[\w+#.-]*')
 DRAWN = re.compile(r'mermaid|plantuml|puml|graphviz|kroki', re.IGNORECASE)
+# `::: mermaid`, which the preview of VS Code draws too.
+COLONS = re.compile(r'^((?:[ \t>*+\-\d.)]|\[[ xX]\][ \t])*):(?=::[^\n]*(?:' + DRAWN.pattern + '))', re.IGNORECASE | re.MULTILINE)
 
 
 def without_drawings(text):
@@ -102,7 +104,7 @@ def without_drawings(text):
     def opening(found):
         language = LANGUAGE.match(found.group(2))
         return found.group(1) + (language.group() if language and not DRAWN.search(found.group(2)) and '&' not in found.group(2) else 'text')
-    return FENCE.sub(opening, text)
+    return COLONS.sub(r'\1&#58;', FENCE.sub(opening, text))
 
 
 def without_images(text):

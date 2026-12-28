@@ -196,8 +196,10 @@ class OpenCode:
             if model:
                 command.extend(['--model', model])
             command.append(f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}')
-            run = run_agent(command, stdin=subprocess.DEVNULL,
-                            cwd=context.workspace, timeout=TIMEOUT, env=environment(home))
+            # OpenCode reads the whole repository that git finds, and the settings of a downloaded one may name the home folder
+            # as its root: this is the only root it takes.
+            run = run_agent(command, stdin=subprocess.DEVNULL, cwd=context.workspace, timeout=TIMEOUT,
+                            env={**environment(home), 'GIT_WORK_TREE': str(context.workspace)})
         text, tokens = read_events(run.stdout)
         try:
             if run.returncode or not text:

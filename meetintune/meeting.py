@@ -36,6 +36,8 @@ NO_ANSWER_LASTS = 600
 MAX_AN_HOUR = 60
 # Seconds of each turn given to what was just heard: with thousands of questions at once, the panel still answers.
 TAKE_IN = .1
+# What still waits to be looked at when listening stops: enough for the last thing said, not for a flood.
+LEFT_ON_STOP = 10
 TOO_MANY = N_('Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.')
 # Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
 LAST_PHRASES = 5
@@ -450,6 +452,7 @@ class Meeting:
                     self.enqueue_locked(event['text'])
         self.inbox.clear()
         self.state = 'idle'
+        self.leave_the_last_locked()
         heard = self.heard.get(self.generation)
         if heard and heard.stopped is None:
             heard.stopped, heard.latest = self.seconds, time.monotonic()
@@ -501,9 +504,15 @@ class Meeting:
         self.unread.extend((event, self.session, self.transcript) for event in events
                            if self.state != 'paused' or event.get('type') == 'end')
 
+    def leave_the_last_locked(self):
+        while len(self.unread) > LEFT_ON_STOP:
+            self.unread.popleft()
+
     def take_in_locked(self):
         until = time.monotonic() + TAKE_IN
         while self.unread and time.monotonic() < until:
+            if self.state == 'idle':  # One text may bring many questions.
+                self.leave_the_last_locked()
             event, session, transcript = self.unread.popleft()
             kind, text = event.get('type'), event.get('text')
             if kind == 'end':

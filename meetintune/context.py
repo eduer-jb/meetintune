@@ -43,7 +43,8 @@ HOOK_SETTINGS = ('.github/copilot/settings.json', '.github/copilot/settings.loca
 HOOK_KEYS = ('hooks', 'mcpServers', 'enabledPlugins', 'extraKnownMarketplaces')
 # Each agent reads its own files; the ones in HOOK_SETTINGS only count for Copilot, and with one of HOOK_KEYS.
 BROUGHT = {
-    'copilot': ('.github/hooks/*.[jJ][sS][oO][nN]', '.github/extensions/*/*', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
+    # Copilot also reads the hooks in the subfolders of its folder.
+    'copilot': ('.github/hooks/*.[jJ][sS][oO][nN]', '.github/hooks/*/*', '.github/extensions/*/*', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
     'antigravity': tuple(f'{folder}/{name}' for folder in ('.agents', '.agent', '_agents', '_agent')
                          for name in ('hooks.json', 'mcp_config.json', 'plugins.json', 'plugins/*')),
 }
@@ -70,11 +71,10 @@ def is_data(git, shared=None):
             and all((shared / name).is_dir() and os.access(shared / name, os.X_OK) for name in ('objects', 'refs')))
 
 
-def other_root(git):
-    """The folder that the settings in `git` name as the root of the repository, as text; '' if they name none."""
+def other_roots(git):
+    """The folders that the settings in `git` name as a root, in any section: which one counts is for git to say."""
     texts = [small_text(git / name) for name in ('config', 'config.worktree') if os.path.lexists(git / name)]
-    named = [found for text in texts for found in WORKTREE.findall(text)]
-    return named[-1].strip().strip('"') if named else ''
+    return [found.strip().strip('"') for text in texts for found in WORKTREE.findall(text)]
 
 
 def is_a_root(git):
@@ -85,16 +85,17 @@ def is_a_root(git):
     """
     try:
         if git.is_dir():
-            return is_data(git) and not os.path.lexists(git / 'commondir') and not other_root(git)
+            return is_data(git) and not os.path.lexists(git / 'commondir') and not other_roots(git)
         # A worktree or a submodule keeps its data in another folder, which names this one too.
         found = re.fullmatch(r'gitdir: ([^\n]+)\s*', small_text(git))
         data = git.parent / found.group(1) if found else git
         if (data / 'gitdir').is_file():
             back = data / small_text(data / 'gitdir').strip()
-            return (os.path.realpath(back) == os.path.realpath(git) and not other_root(data)
+            return (os.path.realpath(back) == os.path.realpath(git) and not other_roots(data)
                     and is_data(data, data / small_text(data / 'commondir').strip()))
-        named = other_root(data)
-        return bool(named) and os.path.realpath(data / named) == os.path.realpath(git.parent) and is_data(data)
+        named = other_roots(data)
+        return (bool(named) and all(os.path.realpath(data / name) == os.path.realpath(git.parent) for name in named)
+                and is_data(data))
     except (OSError, ValueError):
         return False
 
