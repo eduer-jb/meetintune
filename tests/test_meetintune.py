@@ -1125,6 +1125,17 @@ class MeetInTuneTest(unittest.TestCase):
             self.assertEqual(bool(shown({**ANSWER, 'source': source}, folder)), kept)
         self.assertTrue(shown({**ANSWER, 'source': 'https://python.org'}, Context.from_values(self.root, sources='both')))
 
+    @unittest.skipUnless(hasattr(os, 'getuid') and os.getuid(), 'It needs the permissions of a folder')
+    def test_a_folder_that_cannot_be_listed_does_not_hide_its_links(self):
+        folder = self.root / 'repo/data'
+        folder.mkdir(parents=True)
+        (folder / 'out').symlink_to(self.root.parent)
+        self.addCleanup(folder.chmod, 0o700)
+        folder.chmod(0)  # Nobody enters it, such as the data of a container: it does not stop the query.
+        self.assertIsNone(escaping_link(self.root / 'repo', ttl=0))
+        folder.chmod(0o311)
+        self.assertEqual(escaping_link(self.root / 'repo', ttl=0), 'data')
+
     def test_opencode_checks_the_links_of_the_folder_it_reads(self):
         project = self.root / 'repo'
         (project / 'docs').mkdir(parents=True)
