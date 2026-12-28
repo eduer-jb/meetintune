@@ -30,6 +30,7 @@ from meetintune.opencode import OpenCode, environment, prepare, read_only
 from meetintune.parakeet import FILES, Parakeet
 from meetintune.questions import QuestionFragments, extract_questions, lacks_a_subject
 from meetintune.search import related
+from meetintune.system import own_root
 from meetintune.server import Entry, handler_for, serve
 from meetintune.sessions import Question, Session, SessionStore
 from meetintune import system
@@ -338,6 +339,37 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertIn('Answer given by Claude Code:', message)
         i18n.use('es')  # The opening message is what the person says: it goes in their language.
         self.assertIn('Respuesta que dio Claude Code:', opening_message(question, agent.name))
+
+    def test_a_transcript_full_of_questions_does_not_spend_the_account(self):
+        asked = []
+
+        class Agent:
+            name = 'Claude Code'
+
+            def ask(self, _context, question):
+                asked.append(question)
+                return Reply(dict(ANSWER))
+
+        limit = 6
+        short = patch('meetintune.meeting.MAX_AN_HOUR', limit)
+        short.start()
+        self.addCleanup(short.stop)
+        meeting = Meeting({'claude': Agent()}, [Session.new('Daily', Context.from_values(self.root))])
+        self.addCleanup(meeting.close)
+        generation = meeting.command('start', 'microphone')['generation']
+        for number in range(limit + 5):
+            meeting.accept_mic_text(generation, f'¿Qué job sincroniza los usuarios del plan {number}?')
+        self.wait_for(lambda: len(asked) == limit)
+        questions = meeting.snapshot()['questions']
+        self.assertEqual([question['status'] for question in questions[:6]].count('held'), 5)
+        self.assertIn('60 questions', questions[0]['note'])
+        self.assertIn('60 questions', markdown(meeting.session))
+        # By hand it is asked, and after an hour the panel asks on its own again.
+        meeting.ask(questions[0]['id'])
+        self.wait_for(lambda: len(asked) == limit + 1)
+        meeting.asked[0] -= 3601
+        meeting.accept_mic_text(generation, '¿Dónde se guarda la configuración de pagos?')
+        self.wait_for(lambda: len(asked) == limit + 2)
 
     def test_holds_fillers_for_a_manual_query_and_reuses_a_recent_no_answer(self):
         for filler in ('¿No es cierto?', '¿Para qué se está usando?', '¿Cómo funciona eso?', 'Does that make sense?',
@@ -883,18 +915,51 @@ class MeetInTuneTest(unittest.TestCase):
             with self.assertRaises(AgentError):
                 Copilot('copilot').ask(Context.from_values(project / 'servicio', allow=['extensions']), '¿Qué dice?')
         self.assertNotIn('COPILOT_ALLOW_ALL', call.call_args.kwargs['env'])
+        # Without it, not with the variable that starts the extensions of a repository either.
+        with patch('meetintune.copilot.run_agent', return_value=done) as plain_call, \
+                patch.dict('os.environ', {'GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS': 'true'}):
+            with self.assertRaises(AgentError):
+                Copilot('copilot').ask(Context.from_values(self.root), '¿Qué dice?')
+        self.assertNotIn('GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS', plain_call.call_args.kwargs['env'])
         self.assertNotIn('--available-tools', call.call_args.args[0])
         self.assertIn('session_store_sql', call.call_args.args[0])
         self.assertIn('PATH', call.call_args.kwargs['env'])
+
+    def test_a_false_repository_inside_the_folder_does_not_hide_what_the_ones_above_bring(self):
+        project, inside = self.root / 'repo', self.root / 'repo/sub'
+        inside.mkdir(parents=True)
+        own_root(project)
+        (project / '.mcp.json').write_text('{}')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        git = inside / '.git'
+        # Copilot 1.0 went on above with each of these, and started the server.
+        git.mkdir()
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        (git / 'HEAD').write_text('ref: refs/heads/main\n')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        for name in ('objects', 'refs'):
+            (git / name).mkdir()
+        self.assertIsNone(brought_extensions(inside))  # A real one.
+        (git / 'config').write_text('[core]\n\tbare = false\n')
+        self.assertIsNone(brought_extensions(inside))
+        (git / 'config').write_text('[core]\n\tworkTree = ../..\n')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        (git / 'config').unlink()
+        (git / 'HEAD').write_text('x\n')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        git.rename(inside / 'data')
+        git.write_text('gitdir: data\n')
+        self.assertEqual(brought_extensions(inside), '.mcp.json')
 
     def test_finds_every_file_with_which_a_repository_brings_programs(self):
         project = self.root / 'repo'
         inside = project / 'a/b'
         inside.mkdir(parents=True)
-        (project / '.git').mkdir()
+        own_root(project)
         (self.root / '.mcp.json').write_text('{}')  # Outside the repository: it does not count.
         self.assertIsNone(brought_extensions(inside))
         for agent, name, text in (('copilot', 'a/.mcp.json', '{}'), ('copilot', '.github/lsp.json', '{}'),
+                                  ('copilot', '.github/hooks/a.JSON', '{}'), ('copilot', '.github/extensions/x/extension.mjs', ''),
                                   ('copilot', '.github/copilot/settings.json', '{"enabledPlugins": {"x@y": true}}'),
                                   ('antigravity', '.agents/hooks.json', '{}'), ('antigravity', 'a/_agent/mcp_config.json', '{}'),
                                   ('antigravity', '.agents/plugins/x/plugin.json', '{}')):

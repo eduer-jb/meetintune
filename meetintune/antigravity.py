@@ -9,7 +9,7 @@ from .context import needs_extensions
 from .i18n import t
 from .search import related
 from .models import LIST_TIMEOUT, lines_of, option
-from .system import run_agent
+from .system import own_root, run_agent
 
 
 # Antigravity writes files and runs commands if nothing stops it. These rules hold only for the query
@@ -52,6 +52,7 @@ class Antigravity:
 
     def models(self, extensions=False):
         with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            own_root(empty)
             run = run_agent([self.executable, 'models'], stdin=subprocess.DEVNULL, cwd=empty, timeout=LIST_TIMEOUT)
         # `identifier<TAB>name`: a line without the tab is a message, not a model.
         return [option(*(part.strip() for part in line.split('\t')[:2])) for line in lines_of(run) if '\t' in line]
@@ -83,7 +84,7 @@ class Antigravity:
             (agents / f'{name}.md').write_text(AGENT.format(name=name, tools=tools), encoding='utf-8')
             # Its documentation says it looks for hooks and plugins up to the root of the repository. This folder is its
             # own root, so what another account leaves in a shared temporary folder stays out of reach.
-            (Path(home) / '.git').mkdir()
+            own_root(home)
             # The message goes through the input: other accounts on the computer can see the arguments of a program.
             command = [self.executable, '--print', '', '--input-format', 'stream-json', '--agent', name,
                        '--settings', json.dumps(settings), '--output-format', 'stream-json', '--json-schema', json.dumps(SCHEMA),

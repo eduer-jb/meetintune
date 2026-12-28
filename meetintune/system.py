@@ -237,6 +237,17 @@ def open_url(url):
     return webbrowser.open(url)
 
 
+def own_root(folder):
+    """Makes a temporary folder the root of a repository, so that an agent opened in it does not look in the ones above.
+
+    On Linux they are shared: another account could leave there files that make the agent run its programs.
+    """
+    git = Path(folder) / '.git'
+    for name in ('objects', 'refs'):
+        (git / name).mkdir(parents=True)
+    (git / 'HEAD').write_text('ref: refs/heads/main\n', encoding='utf-8')
+
+
 def on_path(program):
     """Path of a program of the system. A relative entry of `PATH` would take it from the folder the panel was opened in."""
     return shutil.which(program, path=os.pathsep.join(filter(os.path.isabs, os.get_exec_path())))

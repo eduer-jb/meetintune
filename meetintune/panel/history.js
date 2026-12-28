@@ -263,8 +263,8 @@ class QuestionHistory {
     element.dataset.state = question.status;
     status.textContent = question.needsPermission ? t('Permission needed') : label;
     status.classList.toggle('processing', question.status === 'processing');
-    // Only a failed query brings its own note; one answered later does not carry the earlier one.
-    const detail = question.status === 'error' ? question.note : '';
+    // Only a failed query, or one not asked for another reason, brings its own note; one answered later does not carry it.
+    const detail = ['error', 'held'].includes(question.status) ? question.note : '';
     note.textContent = detail || message;
     note.hidden = !(detail || message);
     if (question.capturedAt) {

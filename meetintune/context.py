@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 import time
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ HOOK_SETTINGS = ('.github/copilot/settings.json', '.github/copilot/settings.loca
 HOOK_KEYS = ('hooks', 'mcpServers', 'enabledPlugins', 'extraKnownMarketplaces')
 # Each agent reads its own files; the ones in HOOK_SETTINGS only count for Copilot, and with one of HOOK_KEYS.
 BROUGHT = {
-    'copilot': ('.github/hooks/*.json', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
+    'copilot': ('.github/hooks/*', '.github/extensions/*', '.mcp.json', '.github/mcp.json', '.github/lsp.json'),
     'antigravity': tuple(f'{folder}/{name}' for folder in ('.agents', '.agent', '_agents', '_agent')
                          for name in ('hooks.json', 'mcp_config.json', 'plugins.json', 'plugins/*')),
 }
@@ -49,10 +50,30 @@ def readable(text):
     return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
 
 
+def is_a_root(git):
+    """Whether git takes `git` for the data of a repository whose root is the folder it is in.
+
+    An empty one, a half made one, a file, or one that names another folder as its root (`core.worktree`) does not end the search
+    of git, nor that of Copilot: they go on to the folders above. A downloaded archive can bring any of them.
+    """
+    try:
+        head = (git / 'HEAD').read_text(encoding='utf-8')
+        settings = (git / 'config').read_text(encoding='utf-8') if (git / 'config').exists() else ''
+    except (OSError, ValueError):
+        return False
+    return bool(re.match(r'ref: refs/\S|[0-9a-f]{40}', head) and (git / 'objects').is_dir() and (git / 'refs').is_dir()
+                and not (git / 'commondir').exists() and 'worktree' not in settings.lower())
+
+
 def repository(workspace):
     """Root of the repository the folder belongs to; the folder itself if it is in none."""
-    folder = Path(workspace)
-    return next((parent for parent in (folder, *folder.parents) if (parent / '.git').exists()), folder)
+    root = folder = Path(workspace)
+    for place in (folder, *folder.parents):
+        if (place / '.git').exists():
+            root = place
+            if is_a_root(place / '.git'):
+                break
+    return root
 
 
 def brought_extensions(workspace, agent='copilot'):
@@ -66,7 +87,7 @@ def brought_extensions(workspace, agent='copilot'):
         for pattern in BROUGHT[agent]:
             try:
                 if any(base.glob(pattern)):
-                    return pattern.replace('/*.json', '').replace('/*', '')
+                    return pattern.replace('/*', '')
             except OSError:
                 return pattern  # Unreadable here does not mean the agent cannot read it.
         for name in HOOK_SETTINGS if agent == 'copilot' else ():

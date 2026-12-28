@@ -10,7 +10,7 @@ from .context import escaping_link, repository
 from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
-from .system import run_agent
+from .system import own_root, run_agent
 
 
 # OpenCode edits, runs commands and reads outside the folder if nothing stops it, and only takes rules from
@@ -165,6 +165,7 @@ class OpenCode:
 
     def models(self, extensions=False):
         with tempfile.TemporaryDirectory(prefix='meetintune-opencode-') as home:
+            own_root(home)
             # With the settings of a query, so it lists the providers the query will have.
             prepare(home, extensions=extensions)
             run = run_agent([self.executable, 'models', '--standalone'], stdin=subprocess.DEVNULL,

@@ -3,7 +3,7 @@ import re
 import time
 import unicodedata
 
-from .i18n import N_, t
+from .i18n import N_, retold, t
 
 
 AGENTS = {'claude': 'Claude Code', 'codex': 'Codex', 'antigravity': 'Antigravity', 'copilot': 'Copilot',
@@ -59,7 +59,8 @@ def entry(number, question, blocks=False):
     if not answer:
         if question.translation:
             parts.append(t('Translated question: {question}', question=without_images(one_line(question.translation))))
-        parts.append(t(UNANSWERED.get(question.status, IN_PROGRESS), agent=agent))
+        held = question.status == 'held' and question.note  # Another reason than the usual one.
+        parts.append(retold(question.note) if held else t(UNANSWERED.get(question.status, IN_PROGRESS), agent=agent))
         return parts
     if answer.get('original'):
         # The answer was asked for in another language: the heading is the question heard and the translated one goes here.
