@@ -2,8 +2,14 @@
 [extend]
 useDefault = true
 
-# The secret redaction tests carry example credentials, fake on purpose.
+# The secret redaction tests carry example credentials, fake on purpose. Each value is named here, and not the files:
+# a real key pasted into those same tests is still found.
 [[allowlists]]
 description = "Example credentials in the tests"
-# The history is scanned too, and there the file has its previous name.
-paths = ['''tests/test_(meetintune|sintonia|redaction)\.py$''']
+regexes = [
+  '''^admin:S3cret99$''',
+  '''^abc123def456ghi$''',
+  '''^glpat-AbCdEfGhIjKlMnOpQrSt$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5''',
+  '''^sk_(live|test)_51HxAbCdEfGhIjKl$''',
+]

@@ -598,6 +598,13 @@ class MeetInTuneTest(unittest.TestCase):
                 self.assertEqual(refused.exception.code, 401)
                 self.assertIn('copy the last link', json.load(refused.exception)['error'])
             self.assertEqual(len(meeting.snapshot()['sessions']), 1)
+            # It is refused in its own language, and the one of the panel does not change.
+            for attempt in (Request(f'http://{host}/api/status', headers={'X-MeetInTune-Language': 'es'}),
+                            Request(f'http://{host}/api/sessions', body, {**origin, 'X-MeetInTune-Language': 'es'})):
+                with self.assertRaises(HTTPError) as refused:
+                    urlopen(attempt)
+                self.assertIn('copia el último enlace', json.load(refused.exception)['error'])
+                self.assertEqual(i18n.current(), 'en')
 
             with urlopen(f'http://{host}/') as page:  # The page carries no data: it is served without the key.
                 self.assertEqual(page.status, 200)
