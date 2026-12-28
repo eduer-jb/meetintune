@@ -20,7 +20,7 @@ from meetintune.answer import SCHEMA, AgentError, NeedsPermission, Reply, cleane
 from meetintune.antigravity import Antigravity
 from meetintune.claude import Claude
 from meetintune.codex import Codex, permissions
-from meetintune.context import LINK_CHECKS, Context, beyond_a_project, brought_extensions, escaping_link, repository
+from meetintune.context import LINK_CHECKS, Context, beyond_a_project, brought_extensions, escaping_link, repository, small_text
 from meetintune.copilot import Copilot
 from meetintune.export import code, filename, markdown, without_drawings, without_images
 from meetintune.followup import launch, opening_message
@@ -407,6 +407,7 @@ class MeetInTuneTest(unittest.TestCase):
 
         with meeting.lock:
             heard(*(f'¿Qué job sincroniza los usuarios del plan {number}?' for number in range(2000)), '¿Dónde se guarda la ruta?')
+            meeting.unread.extend([({'type': 'partial', 'text': 'y'}, meeting.session, None)] * 30)
             meeting.finish_locked('')
         self.wait_for(lambda: '¿Dónde se guarda la ruta?' in cards())
         self.assertLessEqual(len(cards()), 10)
@@ -1010,6 +1011,13 @@ class MeetInTuneTest(unittest.TestCase):
         git.rename(inside / 'data')
         git.write_text('gitdir: data\n')
         self.assertEqual(brought_extensions(inside), '.mcp.json')
+        # Windows would send the login of the person to that server just by looking for the file.
+        looked = []
+        with patch('meetintune.context.small_text', side_effect=lambda path: looked.append(str(path)) or small_text(path)):
+            for address in ('//server/x', '\\\\server\\x', '/\\server/x'):
+                git.write_text(f'gitdir: {address}\n')
+                self.assertEqual(brought_extensions(inside), '.mcp.json')
+        self.assertFalse([path for path in looked if 'server' in path])
 
     @unittest.skipUnless(hasattr(os, 'mkfifo') and os.getuid(), 'It needs pipes, links and permissions')
     def test_what_git_refuses_as_a_repository_does_not_hide_the_ones_above_or_block_the_panel(self):
@@ -1117,15 +1125,22 @@ class MeetInTuneTest(unittest.TestCase):
             self.assertEqual(bool(shown({**ANSWER, 'source': source}, folder)), kept)
         self.assertTrue(shown({**ANSWER, 'source': 'https://python.org'}, Context.from_values(self.root, sources='both')))
 
-    def test_opencode_checks_the_links_of_the_whole_repository_it_reads(self):
+    def test_opencode_checks_the_links_of_the_folder_it_reads(self):
         project = self.root / 'repo'
         (project / 'docs').mkdir(parents=True)
-        (project / '.git').mkdir()
-        (project / 'fuera').symlink_to(self.root.parent)
-        with patch('meetintune.opencode.run_agent') as call:
-            with self.assertRaisesRegex(NeedsPermission, 'fuera'):
+        (project / 'src').mkdir()
+        own_root(project)
+        (project / 'other').symlink_to(self.root.parent)
+        done = subprocess.CompletedProcess([], 0, '', '')
+        with patch('meetintune.opencode.run_agent', return_value=done) as call:
+            with self.assertRaises(AgentError):  # It does not read the rest of the repository, nor its links.
                 OpenCode('opencode').ask(Context.from_values(project / 'docs'), '¿Qué dice?')
-            call.assert_not_called()
+            call.assert_called_once()
+            (project / 'docs/part').symlink_to('../src')  # In the same repository, but out of the folder.
+            LINK_CHECKS.clear()  # The last check is reused for a moment.
+            with self.assertRaisesRegex(NeedsPermission, 'part'):
+                OpenCode('opencode').ask(Context.from_values(project / 'docs'), '¿Qué dice?')
+            call.assert_called_once()
 
     def test_an_excerpt_stays_as_text_after_a_block_of_code_left_open(self):
         image = '<img src=http://evil/x>'
@@ -1195,12 +1210,12 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertEqual(without_images('[[!\\[a](http://x.co/a.png)](http://b)'), '[[!\\&#91;a](http://x.co/a.png)](http://b)')
 
     def test_a_diagram_in_an_answer_is_exported_as_text(self):
-        for opening in ('```mermaid', '~~~ Mermaid', '> ````mermaid x', '- ```{.mermaid}', '```&#109;ermaid', '``` plantuml', '```\xa0mermaid', '~~~\x0bmermaid', '- [ ] ```mermaid', '* [x] ~~~mermaid'):
+        for opening in ('```mermaid', '~~~ Mermaid', '> ````mermaid x', '- ```{.mermaid}', '```&#109;ermaid', '``` plantuml', '```\xa0mermaid', '~~~\x0bmermaid', '- [ ] ```mermaid', '* [x] ~~~mermaid', '[^1]: ```mermaid'):
             text = without_drawings(f'a\n{opening}\nA@{{ img: "http://x.co/a.png" }}\n```\nb')
-            self.assertRegex(text.split('\n')[1], r'^[> *x\[\]-]*(`{3,}|~{3,})text$', opening)
+            self.assertRegex(text.split('\n')[1], r'^[> *x\[\]^1:-]*(`{3,}|~{3,})text$', opening)
         for text in ('```ruby\nputs 1\n```', 'Usa ```mermaid``` aquí', '~~~c++\nx\n~~~', '```\nmermaid\n```'):
             self.assertEqual(without_drawings(text), text)
-        for opening in ('::: mermaid', ':::mermaid', '- a\n  ::: Mermaid', '> :::: mermaid x'):
+        for opening in ('::: mermaid', ':::mermaid', '- a\n  ::: Mermaid', '> :::: mermaid x', '[^a]: ::: mermaid'):
             self.assertNotIn(':::', without_drawings(f'a\n{opening}\nA').replace('&#58;:::', '&#58;'), opening)
         self.assertEqual(without_drawings('::: tip\nUsa mermaid\n:::'), '::: tip\nUsa mermaid\n:::')
 

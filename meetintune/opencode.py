@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .context import escaping_link, repository
+from .context import escaping_link
 from .answer import AS_JSON, TIMEOUT, AgentError, NeedsPermission, count, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
@@ -181,8 +181,7 @@ class OpenCode:
 
     def ask(self, context, question):
         # OpenCode compares the written path and not its target: a link inside the folder lets it read outside.
-        # It reads the whole repository the folder belongs to, so the links of all of it count.
-        link = None if 'links' in context.allow or context.sources == 'web' else escaping_link(repository(context.workspace))
+        link = None if 'links' in context.allow or context.sources == 'web' else escaping_link(context.workspace)
         if link is not None:
             found = (t('the link "{link}" points outside the folder', link=link) if link
                      else t('the folder is too large to check its links'))

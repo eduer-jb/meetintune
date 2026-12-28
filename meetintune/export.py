@@ -91,12 +91,14 @@ LOADING = re.compile(r'\\*<(?=[A-Za-z][\w:-]*[\s/]|(?:style|script)\b)', re.IGNO
 
 # With `!\\[`, some viewers still see an image when the bracket closes a link around it.
 IMAGE = re.compile(r'!(\\*)\[')
-# The line that opens a block of code, also inside a quote, a list or a task, and what follows its marks.
-FENCE = re.compile(r'^((?:[ \t>*+\-\d.)]|\[[ xX]\][ \t])*(?:`{3,}(?=[^`\n]*$)|~{3,}))[^\S\n]*(\S[^\n]*)$', re.MULTILINE)
+# What may go before a block in its line: the marks of a quote, a list, a task or a footnote.
+BEFORE = r'(?:[ \t>*+\-\d.)]|\[[ xX]\][ \t]|\[\^[^\]\n]+\]:)*'
+# The line that opens a block of code, and what follows its marks.
+FENCE = re.compile(r'^(' + BEFORE + r'(?:`{3,}(?=[^`\n]*$)|~{3,}))[^\S\n]*(\S[^\n]*)$', re.MULTILINE)
 LANGUAGE = re.compile(r'\w[\w+#.-]*')
 DRAWN = re.compile(r'mermaid|plantuml|puml|graphviz|kroki', re.IGNORECASE)
 # `::: mermaid`, which the preview of VS Code draws too.
-COLONS = re.compile(r'^((?:[ \t>*+\-\d.)]|\[[ xX]\][ \t])*):(?=::[^\n]*(?:' + DRAWN.pattern + '))', re.IGNORECASE | re.MULTILINE)
+COLONS = re.compile(r'^(' + BEFORE + r'):(?=::[^\n]*(?:' + DRAWN.pattern + '))', re.IGNORECASE | re.MULTILINE)
 
 
 def without_drawings(text):
