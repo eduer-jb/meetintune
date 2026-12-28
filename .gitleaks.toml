@@ -12,4 +12,7 @@ regexes = [
   '''^glpat-AbCdEfGhIjKlMnOpQrSt$''',
   '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5''',
   '''^sk_(live|test)_51HxAbCdEfGhIjKl$''',
+  '''^prod_7fKqLmZxWvTr$''',
+  '''^whk_9aBcDeFgHiJkLm$''',
+  '''^Md5Xk29fLqZ8r$''',
 ]
