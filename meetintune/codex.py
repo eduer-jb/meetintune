@@ -35,8 +35,9 @@ SHARED = ('/tmp', '/private/tmp', '/var/tmp', '/Volumes', '/Users/Shared', '/mnt
 
 def outside():
     """Folders of this computer a query does not read, except the part that is the context folder."""
-    folders = [Path.home(), Path(tempfile.gettempdir()).resolve(), *(Path(folder) for folder in SHARED)]
-    return list(dict.fromkeys(folder for folder in folders if folder.is_dir()))
+    folders = [Path.home(), Path(tempfile.gettempdir()), *(Path(folder) for folder in SHARED)]
+    # A home folder may be a link to another disk: both the link and the real folder are denied.
+    return list(dict.fromkeys(place for folder in folders if folder.is_dir() for place in (folder, folder.resolve())))
 
 
 def permissions(context, denied=None):
@@ -52,7 +53,8 @@ def permissions(context, denied=None):
         inside.update({json.dumps(pattern): '"deny"' for pattern in SECRET_FILES})
     rules = {'":workspace_roots"': '{' + ', '.join(f'{key}={value}' for key, value in inside.items()) + '}'}
     # A folder that is the context or lies inside it is not denied: with "Broad folder" it may be the home folder.
-    apart = [place for place in (outside() if denied is None else denied) if folder != place and folder not in place.parents]
+    apart = [place for place in (outside() if denied is None else denied)
+             if not any(folder == real or folder in real.parents for real in (place, place.resolve()))]
     rules = {**{json.dumps(str(place)): '"deny"' for place in apart}, **rules}
     return '{extends=":read-only", filesystem={' + ', '.join(f'{key}={value}' for key, value in rules.items()) + '}}'
 

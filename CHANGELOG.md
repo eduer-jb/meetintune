@@ -19,6 +19,8 @@ The first stable version.
 - When a query runs out of time, or the panel closes, the agent stops with every program it started. It used to keep running, and spending, in the background.
 - If the graphics card fails, Whisper transcribes the phrase without it instead of losing it.
 - **Meeting audio** keeps the chosen device while it is unplugged, does not choose the microphone on its own as the audio of the call, and asks for a device before listening instead of opening the tab picker.
+- On Linux without a desktop, `--open` leaves the link in the terminal instead of opening a text browser in it.
+- What you share is released if the panel lost its local process while you were choosing it.
 - Listening does not start if you stopped sharing the call while the browser asked for the microphone.
 - **Codex no longer searches the web with "Folder only".** Its search is on by default and the panel did not turn it off. The apps and plugins of the ChatGPT account and the browser are off in every query too.
 - **Copilot no longer has access to your earlier conversations.** It carries a tool that searches all of them, from any project, and a query did not take it away. Now a query only has the tools for reading the folder.
@@ -47,7 +49,9 @@ The first stable version.
 - A question with a pause is joined however long its second part is, and two questions in a row get a card each.
 - More indirect and two-word questions are detected, and fewer statements, exclamations and greetings reach the agent.
 - Both channels of a stereo call are heard. "Dr." and "U.S." no longer split a question, and C, C++ and C# are different questions.
-- Restarting with `--transcript` and saved sessions goes on where it was, and a transcript that was cut is read again.
+- Restarting with `--transcript` and saved sessions goes on where it was, and a transcript that was cut or written again is read again.
+- Without the voice detector, a phrase that resembles the hint Whisper receives is listened to once more without the hint, instead of being dropped as noise.
+- A browser that cannot capture the microphone at the rate of the transcription, as Firefox with some devices, captures at its own and the panel converts it.
 - The language and the vocabulary of the form are used without a saved folder, and a new session proposes the language of the panel.
 
 **The panel**
@@ -73,6 +77,8 @@ The first stable version.
 **The agents**
 
 - **OpenCode only gets the tools for reading and, if the session asks for it, searching.** It could create worktrees and rename its sessions, and an agent of yours that allowed everything opened the rest. It no longer runs the plugins, language servers, formatters and automations of your settings without the permission, and "Secret files" now works with it: reading a `.env` stays off even if your settings allow it.
+- Codex is also denied the real home folder when yours is a link to another disk, and a notice among the messages of Copilot no longer hides its models.
+- `mysql -p…`, `curl -u user:…`, "the password for the wifi is …" and short passwords alone in their line are hidden.
 - Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.

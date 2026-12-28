@@ -58,7 +58,7 @@ EXCLAMATION = re.compile(
     r'^(?:(?:y|ay|uy)\s+)?qu[eé]\s+(?:buen[oa]?s?|gran|bien|mal[oa]?s?|pena|l[aá]stima|ric[oa]|lind[oa]s?|bonit[oa]s?|hermos[oa]s?|fe[oa]s?|'
     r'ch[eé]vere|gusto|alegr[ií]a|verg[uü]enza|maravilla|susto|rar[oa]s?|dif[ií]cil|f[aá]cil|interesante|desastre|lent[oa]s?|r[aá]pid[oa]s?|'
     r'cansancio|alivio|tristeza|triste|calor|fr[ií]o|cosa\s+tan|locura|suerte|dolor|incre[ií]ble|complicad[oa]s?|chistos[oa]|gracios[oa]|'
-    r'orgullo|emoci[oó]n|belleza|horror|horrible|terrible|aburrid[oa]|pereza|caos|nervios|sorpresa|milagro|genial|excelente|coincidencia)\b'
+    r'[eé]xito(?=$|\s+(?:el|la|los|las)\b)|orgullo|emoci[oó]n|belleza|horror|horrible|terrible|aburrid[oa]|pereza|caos|nervios|sorpresa|milagro|genial|excelente|coincidencia)\b'
     r'(?!\s+(?:pr[aá]cticas?|opci[oó]n|opciones|alternativas?|uso)\b)', re.IGNORECASE)
 INCOMPLETE = re.compile(r'\b(?:cuando|si|que|porque|de|en|para|con|el|la|los|las|un|una|del|al)\s*[.?,…]*$', re.IGNORECASE)
 # With its closing mark, a question may end in one of those words: "¿dos réplicas o solo una?", "¿eso para cuando?".
@@ -83,7 +83,22 @@ FRAGMENT = re.compile(
     r'(?!.*\b(?:no|ya|lo|se|nos|me|te|les?|' + VERB + r')\b)',
     re.IGNORECASE)
 MIN_WORDS = 3
-DECLARATIVE = re.compile(r'^(?:como|cuando|donde)\b[^,]+,\s+\S|^como\s+se\s+puede\s+ver\b', re.IGNORECASE)
+DECLARATIVE = re.compile(
+    r'^(?:como|cuando|donde)\b[^,]+,\s+\S|^como\s+se\s+puede\s+ver\b'
+    r'|^c[oó]mo\s+se\s+puede\s+(?:ver|apreciar|observar)\s+en\s+(?:el|la|esta?)\s+(?:gr[aá]fic[oa]|imagen|pantalla|diapositiva|tabla|figura|diagrama)\b'
+    r'(?!.*\b(?:qu[eé]|cu[aá]l(?:es)?|cu[aá]nt[oa]s?|cu[aá]ndo|d[oó]nde|qui[eé]n(?:es)?|si)\b).*\b' + VERB + r'\b'
+    # "Me puedes decir Juan, no hay problema" and "de que funciona no tengo duda".
+    r'|^(?:me|nos)\s+puede[sn]?\s+decir\s+(?-i:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+),\s+(?:no|gracias|tranquil[oa])\b(?!.*\b(?:si|qu[eé]|cu[aá]l(?:es)?|cu[aá]nt[oa]s?|cu[aá]ndo|c[oó]mo|d[oó]nde|qui[eé]n(?:es)?)\b)'
+    r'|^de\s+que\b.*\bno\s+(?:tengo|tenemos|hay|cabe)\b.*\bdudas?\b|^en\s+qu[eé]\s+(?:est[aá]bamos|[ií]bamos)\s*(?:,|$)', re.IGNORECASE)
+# What opens a part of the same question: "cómo sabemos si es seguro", "cómo sabemos cuánto es el descuento".
+LINK = (r'\b(?:si|que|qué|cu[aá]l(?:es)?|cu[aá]nt[oa]s?|cu[aá]ndo|c[oó]mo|d[oó]nde|qui[eé]n(?:es)?|cuy[oa]s?|porque|mientras|'
+        r'seg[uú]n|aunque|y|o)\b')
+# "Cómo lo resolvimos fue con una cola" and "Quién hizo ese cambio ya no trabaja aquí" answer themselves: a verb, and then
+# another one for the whole sentence. "Quién lo aprueba es Laura o Pedro" and "los usuarios ya no activos" still ask.
+ANSWERED = re.compile(
+    r'^(?:y\s+)?(?:c[oó]mo|cu[aá]ndo|d[oó]nde|qui[eé]n(?:es)?)\s+(?:(?!' + LINK + r')[^,])*?'
+    r'\b(?:' + VERB + r'|hizo|hicieron|hace[ns]?|dijo|dijeron|puso|trajo|tuvo|pudo)\s+(?:(?!' + LINK + r'|\bno\b)[^,])*?'
+    r'\b(?:(?:es|son|fue|fueron|era|eran)\s+(?!.*\so\s)\S|ya\s+no\s+(?!\w+(?:[aei]d[oa]s?|iv[oa]s?|ntes?|bles?|os|as)\b)\S)', re.IGNORECASE)
 # Without marks or accents, "cuando se activa la flag" asks and "cuando se activa la flag el caché se limpia" states. What
 # tells them apart is a second clause after the first verb: another verb, or an article right after a noun.
 UNACCENTED = re.compile(
@@ -98,7 +113,7 @@ def states(body):
     """Tells a Spanish statement from a question when it came without its marks."""
     opening = UNACCENTED.match(body)
     rest = body[opening.end():] if opening else ''
-    return bool(DECLARATIVE.match(body) or SECOND_VERB.search(rest)
+    return bool(DECLARATIVE.match(body) or ANSWERED.match(body) or SECOND_VERB.search(rest)
                 or any(word.lower() not in LINKS and not word.lower().endswith(('ar', 'er', 'ir')) for word in BEFORE_ARTICLE.findall(rest)))
 
 
@@ -161,6 +176,7 @@ DECLARATIVE_EN = re.compile(
     r"\b.*\b(?:is|was|are|were)\b"
     r"|^which\s+(?:means|meant|leaves?|left|brings?|brought|reminds?|makes?|made|explains?|gives|leads|is\s+(?:why|what|how|good|great|fine|nice|bad))\b"
     r"|^who\s+(?!(?:is|are|was|were)\b)\w+\s+(?:(?!if\b|whether\b|when\b|what\b|how\b|why\b|that\b)\w+\s+){1,4}(?:is|was)\b"
+    r"|^who\s+(?:made|did|built|sent|broke|created|opened|fixed|pushed|merged|deployed|changed)\s+(?:that|this)\s+\w+\s+(?:is|was)\b"
     r"|^(?:what|who)\b(?!\s+" + AUXILIARY + r"\b)[^,]+,\s+\S|^while\b[^,]+,\s+\S", re.IGNORECASE)
 # "What a mess", "how nice that it is ready" and "what great news" never ask, whatever mark they end with.
 EXCLAMATION_EN = re.compile(
@@ -373,7 +389,7 @@ SMALL_TALK = re.compile(
     r'|(?:se )?(?:ven?|escuchan?|oyen?) (?:bien )?(?:mi |la |el )?(?:pantalla|camara|microfono|audio)(?: bien)?$'
     r'|(?:hay |tienen )?(?:alguna |otra )*(?:preguntas?|dudas?|comentarios?)(?: (?:antes|hasta|mas)\b.*)?$'
     r'|(?:ya )?(?:estamos|estan|entraron|llegaron) tod[oa]s$|(?:me |nos )?(?:puedes?|pueden|podrias?) repetir(?: \w+){0,2}$'
-    r'|quien(?:es)? (?:habla|sigue|falta|faltan|empieza|comienza)$'
+    r'|en que (?:estabamos|ibamos)(?: (?:ah|eh|ya|si|bueno|entonces|ayer|hoy)\b.*)?$|quien(?:es)? (?:habla|sigue|falta|faltan|empieza|comienza)$'
     r'|how (?:are|is|s|have) (?:you|things|it|everyone|everybody)(?: (?:all|guys|been|going|doing|feeling|today|everyone|team|so far))*$'
     r'|how (?:was|were) (?:your|the) (?:weekend|trip|vacation|holidays?|day|night|flight|lunch)\b|what s (?:up|new)\b|what (?:else|now)$'
     r'|(?:can|could) (?:you|everyone|everybody|anyone|anybody)(?: all| guys)? (?:hear|see) (?:me|us|my (?:screen|camera|slides)|the screen)\b'

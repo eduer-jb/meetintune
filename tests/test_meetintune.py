@@ -277,7 +277,7 @@ class MeetInTuneTest(unittest.TestCase):
         model.write_bytes(b'm')
         vad.write_bytes(b'v')
         heard = iter(['Reunión técnica sobre despliegues, rutas, usuarios, sincronización nocturna, '
-                      'pipeline legacy, migraciones y caché.', None, '¿Cómo afecta la sincronización al backend?'])
+                      'pipeline legacy, migraciones y caché.', '(Ruido)', None, '¿Cómo afecta la sincronización al backend?'])
 
         def run(command, **_options):
             text = next(heard)
@@ -748,6 +748,8 @@ class MeetInTuneTest(unittest.TestCase):
         answer = {'jsonrpc': '2.0', 'id': 2, 'result': {'models': {'availableModels': models}}}
         result, run = given('copilot', '{"id": 1, "result": {}}\n' + json.dumps(answer))
         self.assertEqual(names(result), [('auto', 'Auto', False)])
+        noisy = given('copilot', 'A new version is available\n[]\n{"id": 2, "method": "ask"}\n' + json.dumps(answer))[0]
+        self.assertEqual(names(noisy), [('auto', 'Auto', False)])
         # In a home of its own: the list leaves no conversation in the one of the person.
         self.assertNotEqual(run.call_args.kwargs['env']['COPILOT_HOME'], str(self.root))
         for key in agents:

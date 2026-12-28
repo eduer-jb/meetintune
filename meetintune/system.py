@@ -232,6 +232,8 @@ def find_program(program, name=NAME, which=shutil.which, folders=None):
 
 def open_url(url):
     """Opens a page in the default browser."""
+    if NAME == 'linux' and not any(os.environ.get(name) for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'BROWSER', 'WSL_DISTRO_NAME')):
+        return False  # Without a desktop, Python would open a browser of the terminal, and the panel would wait for it to close.
     return webbrowser.open(url)
 
 

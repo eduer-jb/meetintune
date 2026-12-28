@@ -54,8 +54,11 @@ class Copilot:
                             given=''.join(json.dumps({'jsonrpc': '2.0', **message}) + '\n' for message in messages),
                             cwd=empty, timeout=LIST_TIMEOUT, env={**os.environ, 'COPILOT_HOME': home})
         for line in lines_of(run):
-            event = json.loads(line)
-            if event.get('id') == 2:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue  # A notice among the messages.
+            if isinstance(event, dict) and event.get('id') == 2 and 'result' in event:
                 return [option(model['modelId'], model.get('name')) for model in event['result']['models']['availableModels']
                         if (model.get('_meta') or {}).get('copilotEnablement', 'enabled') == 'enabled']
         raise ValueError('Copilot did not give its models')
