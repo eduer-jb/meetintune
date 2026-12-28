@@ -10,7 +10,7 @@ from typing import Optional
 
 from .answer import NeedsPermission
 from .i18n import t
-from .system import SUPPORT, choose_folder  # noqa: F401 (the server imports it from here)
+from .system import NAME, SUPPORT, choose_folder  # noqa: F401 (the server imports it from here)
 
 
 AGENTS = ('claude', 'codex', 'antigravity', 'copilot', 'opencode')
@@ -165,9 +165,13 @@ def escaping_link(workspace, ttl=None):
     began = time.monotonic()
     root, found, seen, pending = os.path.realpath(workspace), None, 0, [str(workspace)]
     while pending and found is None:
+        folder = pending.pop()
         try:
-            entries = list(os.scandir(pending.pop()))
+            entries = list(os.scandir(folder))
         except OSError:
+            # An archive can bring a folder that cannot be listed but can be entered: a link in it is followed by its name.
+            if NAME != 'windows' and os.access(folder, os.X_OK):
+                found = os.path.relpath(folder, workspace).replace(os.sep, '/')
             continue
         for entry in entries:
             seen += 1
