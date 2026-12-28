@@ -23,6 +23,15 @@ SECRETS = [
     ('postgres://admin:hunter22@db.local/app', 'hunter22'), ('postgres://user:p@ssw0rd@host/db', 'ssw0rd'),
     ('redis://:hunter2x@cache:6379/0', 'hunter2x'), ('mysql://root:a@b@c1@10.0.0.1:3306/x', 'c1'), ('amqps://u:p:w@h/v', 'p:w'),
     ('DATABASE_URL="postgresql+psycopg2://u:s3cr3t@h/db"', 's3cr3t'),
+    # What a command takes, and a value said in a sentence about something.
+    ('mysql -u root -pS3cret99 app', 'S3cret'), ("mysqldump -p'a b c1' app", 'b c1'), ('curl -s -u admin:S3cret99 https://x.co/a', 'S3cret'),
+    ('mysql -h db \\\n  -pS3cret99 app', 'S3cret'),
+    ("mysql -pS3c'ret99' app", 'ret99'), ('{"run": "mysql -pS3cret99", "b": 1}', 'S3cret'), ('sshpass -p S3cret99 ssh x', 'S3cret'),
+    ('curl https://x.co/a \\\n  -u admin:S3cret99', 'S3cret'), ('curl "https://x.co/?a=1&b=2" -su "admin:S3cret 99"', '99'), ('curl -u S3cret99: https://x.co', 'S3cret'), ('curl -uadmin:S3cret99 https://x.co', 'S3cret'),
+    ('curl -u admin:S3cr\\!et99 https://x.co', 'et99'), ('mysql -pS3cr\\$et99 app', 'et99'),
+    ('La clave del wifi es Oficina2024', 'Oficina'), ('La clave del ordenador es Oficina2024', 'Oficina'), ('La clave de la alarma es 4829135791', '4829'), ('The password for the staging database is Hunter2024x.', 'Hunter'),
+    # Alone in its line, even a short one.
+    ('password: abc', 'abc'), ('PASSWORD=abc12', 'abc12'), ('password: abc\r\nuser: ana', 'abc'), ('  "password": "abc",', 'abc'), ('user: ana\npassword: 12345\nport: 1', '12345'),
     # Assigned to the name of a secret.
     ('DB_PASSWORD=supersecretpass', 'supersecret'), ('MYSQL_ROOT_PASSWORD: rootroot', 'rootroot'), ('ADMIN_PASS=letmeinnow', 'letmein'),
     ('api_key: abcdefghijklmn', 'abcdef'), ('password: correcthorse', 'correct'), ('DB_PASSWORD=x7,Kq9zLm2p', 'Kq9z'),
@@ -85,10 +94,18 @@ NORMAL = [
     'The passing tests: verified', 'compass: northwest', 'bypass: enabled', 'keyboard: qwertyuiop', 'monkey = capuchin',
     'def create_token(self, user): return self.sign(user)', 'const { token } = useSession();', 'if token == expected:',
     'El secreto → rotación cada 90 días',
+    'mysql -p app', 'mysql -h db -P 3306', 'curl -s https://api.x.co:8080/v1', 'curl -u $USER:$PASS https://x.co', 'curl http://localhost:3000/a:b',
+    'La clave de caché es usuario4242', 'El token de acceso es oauth2_token', 'La contraseña del panel es auth.py:40',
+    '# token for each user\nuser_id = lookup_user2(name)', '// secret to use\nconst region = "us-east-1"', '# password for staging\nhost: db01.internal',
+    'The token for the API: https://docs.example.com/v2/auth', 'La clave de la función es process_v2(data)', 'La clave del release es v1.2.3-beta',
+    'La clave del sprint es PROJ-1234', 'docker run --name mysql -p3306:3306', 'docker run --name=mysql -p127.0.0.1:3306:3306 x',
+    'find /var/lib/mysql -perm 600', 'find /etc/mysql -print0 | xargs ls', 'docker run --rm curlimages/curl -u 1000:1000', 'curl --user-agent foo:bar1 x', 'http-server -a localhost:8080', 'mysql -h db -port 3306',
+    'mysql -p"$DB_PASS" app', 'curl -u ana:"$PASS" https://x.co', 'password: bool', 'max_password: 128', 'self._password = value',
+    'La clave del cifrado es AES-256-GCM', 'password: str', '  password: nil', 'password: text',
 ]
 # They get through, and SECURITY.md says so.
 KNOWN_LIMITS = [
-    'the database password is hunter', 'Authorization: Token abcdefgh', 'key = a8f3k29dkq02', 'postgres://user:pa/ss@host/db', 'PASSWORD=abc12',
+    'the database password is hunter', 'Authorization: Token abcdefgh', 'key = a8f3k29dkq02', 'postgres://user:pa/ss@host/db', 'el token es abc12',
     'password = getpass(correcthorse)', 'the password is correcthorse',
 ]
 
@@ -127,7 +144,7 @@ class RedactionTest(unittest.TestCase):
     def test_a_long_odd_text_does_not_stop_the_answer(self):
         began = time.monotonic()
         for part in ('a-', 'a.', 'token', 'token:', 'token=', 'token = f(', 'a://b:', 'eyJ-', 'eyJaaaaaaaaaaa.', '-----BEGIN ', 'token   ', 'token=a,',
-                     'token=a.a.a.', 'token: Aa', 'token || "aaaaaa" ', '`"', 'token.py:a.', ' ', '_key', 'Aa', '"token", '):
+                     'mysql ', 'mysql -p ', 'curl -u ', 'clave de ', 'password: \n', 'token=a.a.a.', 'token: Aa', 'token || "aaaaaa" ', '`"', 'token.py:a.', ' ', '_key', 'Aa', '"token", '):
             for before in ('', 'token: ', 'x://'):
                 redact(before + part * (20_000 // len(part)))
         reason_from(subprocess.CompletedProcess([], 1, '', 'a-' * 10_000))
