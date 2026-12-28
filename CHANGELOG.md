@@ -26,7 +26,7 @@ The first stable version.
 - **Copilot no longer has access to your earlier conversations.** It carries a tool that searches all of them, from any project, and a query did not take it away. Now a query only has the tools for reading the folder.
 - With "Folder only", an answer that cites a web page is not shown: nobody opened that page, so it came from the memory of the agent.
 - The panel now finds every file with which a repository brings programs, in all the folders up to its root: plugins and language servers for Copilot, and hooks, plugins and MCP servers for Antigravity, which was not checked. They ask for the same "Hooks and MCP servers" permission.
-- With OpenCode and a subfolder as context, the links of the whole repository are checked, because OpenCode reads all of it.
+- With a subfolder as context, OpenCode no longer reads the rest of the repository, nor the folder that the settings of a downloaded repository name as its root, which could be your home folder.
 - The commands Codex runs no longer receive the variables of the terminal where the panel was opened.
 - **OpenCode can search the web** too, through Exa or the company your OpenCode settings name.
 - **Codex can search the web** with "Folder and web" (an index of pages, without opening live addresses) and "Web only" (live results, without access to files).
@@ -83,7 +83,7 @@ The first stable version.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.
 - Copilot no longer starts what a repository brings in three more cases: extensions in `.github/extensions/`, a hook whose name ends in `.JSON`, and a false `.git` in a subfolder that hid the files above it.
-- The panel asks at most 60 questions an hour on its own. The rest wait in the list for **Ask**.
+- The panel asks at most 60 questions an hour on its own. The rest wait in the list for **Ask**. **Stop** also leaves out a flood of questions still to be read, except the last ones.
 - More secret files are kept from the agent, such as `prod.env`, `secret.yml` or `.pgpass`, and more credentials are hidden: `encryptionKey`, `AccountKey=`, `passphrase:` and `<password>…</password>`.
 - The downloaded summary leaves diagrams as text, and one more way of writing an image: some viewers fetched what they name.
 - A transcript or an answer with thousands of brackets no longer stops the panel.

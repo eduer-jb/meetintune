@@ -393,6 +393,29 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertLess(slowest, .8)
         self.assertEqual([question.text.split()[-1] for question in list(meeting.session.questions.values())[:3]], ['0?', '1?', '2?'])
 
+    def test_stopping_leaves_out_a_flood_but_not_the_last_question(self):
+        meeting = Meeting({}, [Session.new('Daily', Context.from_values(self.root))])
+        self.addCleanup(meeting.close)
+        meeting.command('start', 'microphone')
+
+        def heard(*texts):
+            meeting.unread.extend(({'type': 'final', 'text': text}, meeting.session, None) for text in texts)
+
+        def cards():
+            with meeting.lock:
+                return [question.text for question in meeting.session.questions.values()]
+
+        with meeting.lock:
+            heard(*(f'¿Qué job sincroniza los usuarios del plan {number}?' for number in range(2000)), '¿Dónde se guarda la ruta?')
+            meeting.finish_locked('')
+        self.wait_for(lambda: '¿Dónde se guarda la ruta?' in cards())
+        self.assertLessEqual(len(cards()), 10)
+        # The same when all of them come in one text.
+        with meeting.lock:
+            heard(' '.join(f'¿Qué job reintenta los pagos del plan {number}?' for number in range(300)))
+        self.wait_for(lambda: '¿Qué job reintenta los pagos del plan 299?' in cards())
+        self.assertLessEqual(len(cards()), 20)
+
     def test_holds_fillers_for_a_manual_query_and_reuses_a_recent_no_answer(self):
         for filler in ('¿No es cierto?', '¿Para qué se está usando?', '¿Cómo funciona eso?', 'Does that make sense?',
                        'What is it being used for?', 'Any questions?'):
@@ -644,6 +667,12 @@ class MeetInTuneTest(unittest.TestCase):
             with self.assertRaises(HTTPError) as refused:
                 enter('otro')
             self.assertEqual((refused.exception.code, announced), (400, []))
+            origin['X-MeetInTune-Language'] = 'es'  # A wrong code is refused in its language and does not change the one of the panel.
+            with self.assertRaises(HTTPError) as refused:
+                enter('otro')
+            self.assertIn('Ese enlace ya se usó', json.load(refused.exception)['error'])
+            self.assertEqual(i18n.current(), 'en')
+            del origin['X-MeetInTune-Language']
             with enter(first) as response:
                 self.assertEqual(json.load(response), {'key': 'clave-de-este-equipo'})
             self.assertEqual(announced, [entry.code])
@@ -971,8 +1000,10 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertIsNone(brought_extensions(inside))  # A real one.
         (git / 'config').write_text('[core]\n\tbare = false\n')
         self.assertIsNone(brought_extensions(inside))
-        (git / 'config').write_text('[core]\n\tworkTree = ../..\n')
-        self.assertEqual(brought_extensions(inside), '.mcp.json')
+        # Git takes the root from `core`, whatever other sections or a comment say after it.
+        for after in ('', '[other]\n\tworktree =\n', '# worktree =\n', '[other]\n\tworktree = .\n'):
+            (git / 'config').write_text(f'[core]\n\tworkTree = ../..\n{after}')
+            self.assertEqual(brought_extensions(inside), '.mcp.json', after)
         (git / 'config').unlink()
         (git / 'HEAD').write_text('x\n')
         self.assertEqual(brought_extensions(inside), '.mcp.json')
@@ -1044,7 +1075,8 @@ class MeetInTuneTest(unittest.TestCase):
             (project / name).write_text('')
         self.assertIsNone(brought_extensions(inside))
         for agent, name, text in (('copilot', 'a/.mcp.json', '{}'), ('copilot', '.github/lsp.json', '{}'),
-                                  ('copilot', '.github/hooks/a.JSON', '{}'), ('copilot', '.github/extensions/.x/extension.mjs', ''), ('copilot', '.github/extensions/x/extension.mjs', ''),
+                                  ('copilot', '.github/hooks/a.JSON', '{}'), ('copilot', '.github/hooks/team/a.json', '{}'),
+                                  ('copilot', '.github/extensions/.x/extension.mjs', ''), ('copilot', '.github/extensions/x/extension.mjs', ''),
                                   ('copilot', '.github/copilot/settings.json', '{"enabledPlugins": {"x@y": true}}'),
                                   ('antigravity', '.agents/hooks.json', '{}'), ('antigravity', 'a/_agent/mcp_config.json', '{}'),
                                   ('antigravity', '.agents/plugins/x/plugin.json', '{}')):
@@ -1168,6 +1200,9 @@ class MeetInTuneTest(unittest.TestCase):
             self.assertRegex(text.split('\n')[1], r'^[> *x\[\]-]*(`{3,}|~{3,})text$', opening)
         for text in ('```ruby\nputs 1\n```', 'Usa ```mermaid``` aquí', '~~~c++\nx\n~~~', '```\nmermaid\n```'):
             self.assertEqual(without_drawings(text), text)
+        for opening in ('::: mermaid', ':::mermaid', '- a\n  ::: Mermaid', '> :::: mermaid x'):
+            self.assertNotIn(':::', without_drawings(f'a\n{opening}\nA').replace('&#58;:::', '&#58;'), opening)
+        self.assertEqual(without_drawings('::: tip\nUsa mermaid\n:::'), '::: tip\nUsa mermaid\n:::')
 
     def test_asks_opencode_with_read_only_rules_added_to_a_copy_of_its_configuration(self):
         source = self.root / 'config'
@@ -1213,6 +1248,8 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertNotIn('--auto', command)
         self.assertEqual(command[command.index('--agent') + 1], 'meetintune')
         self.assertNotEqual(options['env']['XDG_CONFIG_HOME'], str(Path.home() / '.config'))
+        # The settings of a downloaded repository may name the home folder as its root, and OpenCode would read all of it.
+        self.assertEqual(options['env']['GIT_WORK_TREE'], str(options['cwd']))
         self.assertEqual((result.answer['answer'], result.tokens), ('Corre a las 06:00.', spent(1000, 8000, 80)))
 
     def test_switches_the_transcription_engine_and_remembers_the_choice(self):

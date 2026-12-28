@@ -53,8 +53,11 @@ SENSITIVE = re.compile(
     r'|(?<![^_.-])(?:pass|pwd)(?![^_])|[\w.-]_(?:auth|key)$', re.IGNORECASE)
 # Code is full of these: `masterKey: Boolean(status)`. Only a value with letters and digits is one.
 KEY_IN_CODE = re.compile(r'(?:encryption|master|signing|account)key$', re.IGNORECASE)
-# And not one of these: `Boolean(status1)`, `varchar(255)`, `SigningKeyV2Config`.
-OF_CODE = re.compile(r'[A-Za-z_$][\w$.]*\(.*|(?:[A-Z][a-z]+|V\d+)+')
+# And not one of these: `SigningKeyV2Config`, and without quotes `Boolean(status1)` or `varchar(255)`.
+OF_CODE = re.compile(r'(?:[A-Z][a-z]+|V\d+)+')
+CALLED = re.compile(r'([A-Za-z_$][\w$.]*)\(.*')
+# `customer_id_v2`: each part is a word that may end in a number, or a short number such as the one in `oauth_2fa_id`.
+WORDS = re.compile(r'(?:[A-Za-z]+\d{0,4}|\d{1,4}[A-Za-z]{0,2})(?:_+(?:[A-Za-z]+\d{0,4}|\d{1,4}[A-Za-z]{0,2}))+')
 # A comma only ends a value before a space or another name: `password=x7,Kq9z` is one value.
 VALUE = r"""(?:[^\s`'",;]|[,;](?![\s,;`'"]|[\w.-]+\s*[=:]|$))"""
 WHOLE, START = re.compile(f'{VALUE}+'), re.compile(VALUE + '{6,400}')
@@ -129,11 +132,12 @@ def wordy(value):
     return all(len(re.findall(r'\d+', part)) < 2 for part in re.split(r'[^A-Za-z0-9]+', value))
 
 
-def names_code(value):
+def names_code(value, quoted):
     """After a name that code also uses, `value` is a call, a type, an algorithm or the name of something."""
     bare = value.rstrip('.,;:)]}')
-    return bool(OF_CODE.fullmatch(value) or OF_CODE.fullmatch(bare) or ALGORITHM.fullmatch(bare) or TYPE.fullmatch(bare)
-                or VARIABLE.fullmatch(bare) and wordy(bare))
+    call = None if quoted else CALLED.fullmatch(value)
+    return bool(call and wordy(value) or OF_CODE.fullmatch(bare) or ALGORITHM.fullmatch(bare) and wordy(bare)
+                or TYPE.fullmatch(bare) or WORDS.fullmatch(bare))
 
 
 def is_code(name, separator, value):
@@ -241,9 +245,9 @@ def redact(text):
         separator = text[found.end(1):start]
         sensitive = SENSITIVE.search(name)
         value = START.match(text, start) if found.start() >= done and (sensitive or KEY_IN_CODE.search(name)) else None
-        if not value or found.group(4) in ("''", '""') or not sensitive and (not mixed(value.group()) or names_code(value.group())):
-            continue
         quoted = any(mark in found.group(4) for mark in '\'"`')
+        if not value or found.group(4) in ("''", '""') or not sensitive and (not mixed(value.group()) or names_code(value.group(), quoted)):
+            continue
         before = text[max(0, found.start() - 40):found.start()]
         if not quoted and re.search('[=:]', separator) and is_code(name, separator, value.group()):
             line = text[start:start + 300].split('\n', 1)[0]
