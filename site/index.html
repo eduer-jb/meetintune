@@ -11,7 +11,7 @@
   <meta name="description" content="A local, open source panel that listens to your meeting, detects the questions and answers them with the coding agent you already use, in read-only mode. The audio stays on your machine.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Meet in Tune · Questions asked in the meeting, answered from your code">
-  <meta property="og:description" content="Local, open source and read-only. The audio stays on your machine; only each question goes to the coding agent you already use.">
+  <meta property="og:description" content="Local, open source and read-only. The audio stays on your machine; the agent you already use gets each question and reads your folder to answer it, with your own account.">
   <meta property="og:url" content="https://eduer-jb.github.io/meetintune/">
   <meta property="og:image" content="https://eduer-jb.github.io/meetintune/assets/screenshots/social-card.png">
   <meta property="og:image:width" content="1200">
@@ -60,7 +60,7 @@
             <p class="line question">Which job retries the failed webhooks?</p>
             <p class="line">Okay, next topic.</p>
           </div>
-          <p class="travel">Only the question goes to your agent</p>
+          <p class="travel">Of the meeting, only the question goes to your agent</p>
           <div class="answer">
             <p class="answer-meta"><span>Claude Code</span><span>Answered</span></p>
             <p class="answer-q">Which job retries the failed webhooks?</p>
@@ -132,13 +132,13 @@
           <div class="goes">
             <h3>Goes out</h3>
             <ul>
-              <li><strong>Each detected question,</strong> to the agent you chose, with the name of the folder and the vocabulary of the session.</li>
+              <li><strong>Each detected question,</strong> to the agent you chose, with the names of the folder and its projects, and the vocabulary of the session.</li>
               <li><strong>What the agent reads to answer,</strong> to its provider and with your own account, exactly as when you use that agent by hand.</li>
               <li><strong>Web searches,</strong> only in the sessions where you turn the web on, through the search of your agent. OpenCode searches through another company, Exa, unless your settings name another.</li>
             </ul>
           </div>
         </div>
-        <p class="note">Reading secret files (.env, keys), following symbolic links out of the folder, running hooks and MCP servers, and using very broad folders are off by default. When a query needs one, the panel says which, and you turn it on for that session.</p>
+        <p class="note">Following symbolic links out of the folder, running the hooks and MCP servers the folder brings, and using very broad folders are off by default. When a query needs one, the panel says which, and you turn it on for that session. Secret files (.env, keys) are blocked in Claude Code and Codex. OpenCode blocks only .env files; Antigravity and Copilot are only told not to open them.</p>
         <p class="note">Read-only is enforced with each agent's own mode, so it is as strong as that agent makes it. What each one can still do, and the known limits, are in <a href="https://github.com/eduer-jb/meetintune/blob/main/SECURITY.md" rel="noopener noreferrer">SECURITY.md</a>. Anyone in the call can ask a question that the agent will answer from the folder: choose a folder without secrets, and do not share the panel's screen if answers may cite private code.</p>
         <p class="note"><strong>Tell the people in the call.</strong> Meet in Tune transcribes what everyone says, even though it keeps only the questions. Depending on where you and they are, the law may require their consent, and your employer or client may have rules about meeting tools and about sending code or questions to an AI provider. Checking this is your responsibility.</p>
       </div>
