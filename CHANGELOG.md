@@ -82,6 +82,7 @@ The first stable version.
 - Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.
+- On Windows, opening the panel from the folder of a repository no longer runs a Python file of that repository, such as its own `argparse.py`.
 - The search for Antigravity finds words with accents, "Go deeper" opens OpenCode with the chosen model, and Codex answers keep their accents on Windows.
 
 ## 0.5.0 — 2026-12-21

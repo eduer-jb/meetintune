@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from meetintune import cli, i18n, system
+from meetintune import __version__, cli, i18n, system
 from meetintune.answer import NeedsPermission, Reply
 from meetintune.context import Context
 from meetintune.export import markdown
@@ -392,6 +392,21 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual(file.stat().st_mode & 0o077, 0, file.name)
                     file.unlink()
                 folder.rmdir()
+
+    # The start of the panel
+
+    def test_opening_the_panel_in_a_folder_runs_nothing_of_that_folder(self):
+        trap = 'open("ran", "w").close()\n'
+        (self.root / 'argparse.py').write_text(trap)
+        (self.root / 'meetintune').mkdir()
+        for name in ('__init__.py', '__main__.py', 'cli.py'):
+            (self.root / 'meetintune' / name).write_text(trap)
+        environment = {name: value for name, value in os.environ.items() if name.upper() not in ('PYTHONUTF8', 'PYTHONPATH')}
+        # The second one is how Windows starts it again; there, the first one goes through it too.
+        for command in ([sys.executable, str(ROOT / 'assistant.py'), '--version'], cli.relaunched(['--version'])):
+            result = subprocess.run(command, cwd=self.root, env=environment, capture_output=True, encoding='utf-8', timeout=30)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, f'Meet in Tune {__version__}'), result.stderr)
+            self.assertFalse((self.root / 'ran').exists())
 
     # One panel for the saved sessions
 
