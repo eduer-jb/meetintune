@@ -4,11 +4,11 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function capture() {
+function capture(sampleRate = 16000) {
   const messages = [];
   let Processor;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../meetintune/panel/microphone-worklet.js'), 'utf8'), {
-    sampleRate: 16000,
+    sampleRate,
     AudioWorkletProcessor: class {
       constructor() {
         this.port = { postMessage: (message) => messages.push(message) };
@@ -117,7 +117,7 @@ test('on stop, hands over the phrase being recorded and records nothing else', (
 });
 
 // The panel class with a fake browser: `transcribe` returns what each phrase resolves to, when the test says so.
-function microphone({ getUserMedia, resume } = {}) {
+function microphone({ getUserMedia, getDisplayMedia, resume, onlyAt } = {}) {
   const track = () => ({ readyState: 'live', muted: false, stopped: false, stop() { this.stopped = true; }, addEventListener(_name, end) { this.end = end; } });
   const tracks = [];
   const nodes = [];
@@ -125,8 +125,11 @@ function microphone({ getUserMedia, resume } = {}) {
   const texts = [];
   const calls = [];
   class AudioContext {
-    constructor() { this.state = 'running'; this.audioWorklet = { addModule: async () => {} }; this.closed = false; }
-    createMediaStreamSource() { return { connect() {} }; }
+    constructor({ sampleRate = 48000 } = {}) { this.sampleRate = sampleRate; this.state = 'running'; this.audioWorklet = { addModule: async () => {} }; this.closed = false; }
+    createMediaStreamSource() {
+      if (onlyAt && this.sampleRate !== onlyAt) throw Object.assign(new Error('different sample-rate'), { name: 'NotSupportedError' });
+      return { connect: (node) => { node.sources = (node.sources || 0) + 1; } };
+    }
     async resume() { await resume?.(tracks); }
     async close() { this.closed = true; }
   }
@@ -142,7 +145,7 @@ function microphone({ getUserMedia, resume } = {}) {
   const window = { AudioContext };
   const scope = { window, AudioContext, AudioWorkletNode, MediaStream, AbortController, performance, setTimeout, clearInterval,
     setInterval: () => 0, t: (text) => text,
-    navigator: { mediaDevices: { getUserMedia: getUserMedia || (async () => { tracks.push(track()); return new MediaStream([tracks[tracks.length - 1]]); }) } } };
+    navigator: { userAgentData: { brands: [{ brand: 'Chromium' }] }, mediaDevices: { getDisplayMedia, getUserMedia: getUserMedia || (async () => { tracks.push(track()); return new MediaStream([tracks[tracks.length - 1]]); }) } } };
   vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../meetintune/panel/microphone.js'), 'utf8')}
 this.LocalMicrophone = LocalMicrophone;`, scope);
   const ended = [];
@@ -153,6 +156,71 @@ this.LocalMicrophone = LocalMicrophone;`, scope);
   return { mic, nodes, tracks, statuses, texts, calls, ended, say };
 }
 const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a browser that only gives its own rate is heard the same, without the sounds that do not fit', () => {
+  for (const rate of [8000, 22050, 44100, 48000, 96000]) {
+    const say = (frequency) => {
+      const { processor, messages } = capture(rate);
+      const voiced = Math.round(rate * 3 / 128);
+      for (let block = 0; block < voiced + Math.round(rate * 1.2 / 128); block++) {
+        const frame = Float32Array.from({ length: 128 }, (_, index) =>
+          (block < voiced ? .1 * Math.sin(2 * Math.PI * frequency * (block * 128 + index) / rate) : 0));
+        assert.equal(processor.process([[frame]]), true);
+      }
+      return messages.filter(({ samples }) => samples);
+    };
+    const [clip, ...rest] = say(440);
+    assert.equal(rest.length, 0);
+    assert.ok(Math.abs(clip.samples.length / 16000 - 3.92) < .05, `${rate}: ${clip.samples.length}`);
+    assert.ok(Math.abs(clip.end - clip.start - 3) < .05);
+    const middle = clip.samples.slice(16000, 32000);
+    assert.ok(Math.abs(Math.sqrt(middle.reduce((sum, sample) => sum + sample * sample, 0) / 16000) - .1 / Math.SQRT2) < .002);
+    // What is left after taking the tone away is noise of the conversion.
+    for (const frequency of [440, 3000]) {
+      const tone = say(frequency)[0].samples.slice(16000, 32000);
+      const part = (wave) => tone.reduce((sum, sample, index) => sum + sample * wave(2 * Math.PI * frequency * index / 16000), 0) / 8000;
+      const [sine, cosine] = [part(Math.sin), part(Math.cos)];
+      const level = Math.hypot(sine, cosine);
+      const noise = Math.sqrt(tone.reduce((sum, sample, index) => {
+        const angle = 2 * Math.PI * frequency * index / 16000;
+        return sum + (sample - sine * Math.sin(angle) - cosine * Math.cos(angle)) ** 2;
+      }, 0) / 8000);
+      assert.ok(level > .06 && level < .11 && noise < level / 30, `${rate} ${frequency}: ${level} ${noise}`);
+    }
+    let crossings = 0;
+    for (let index = 1; index < middle.length; index++) crossings += middle[index - 1] < 0 && middle[index] >= 0;
+    assert.ok(Math.abs(crossings - 440) <= 1, `${rate}: ${crossings} Hz`);
+    if (rate > 22050) assert.deepEqual(say(11000), []);
+  }
+});
+
+test('what was shared is released if listening stopped while the person chose it', async () => {
+  const shared = { readyState: 'live', stop() { this.stopped = true; }, addEventListener() {} };
+  let choose;
+  const { mic, nodes, tracks } = microphone({ getDisplayMedia: () => new Promise((resolve) => { choose = resolve; }) });
+  const started = mic.start('meeting', 4);
+  await turn();
+  mic.stop('The local process is not available.');
+  choose({ getTracks: () => [shared], getAudioTracks: () => [shared], getVideoTracks: () => [] });
+  await assert.rejects(started, /local process/);
+  assert.ok(shared.stopped);
+  assert.equal(mic.active, false);
+  assert.deepEqual([nodes.length, tracks.length], [0, 0]);
+});
+
+test('Firefox: a microphone of another rate is captured at the rate of the browser', async () => {
+  const { mic, nodes, calls, statuses, say } = microphone({ onlyAt: 48000 });
+  await mic.start('microphone', 3);
+  assert.deepEqual(nodes.map(({ context }) => [context.sampleRate, context.closed]), [[16000, true], [48000, false]]);
+  assert.equal(nodes[1].sources, 1);
+  assert.equal(mic.active, true);
+  say(nodes[1]);
+  assert.equal(calls[0].generation, 3);
+  mic.stop('Listening stopped.');
+  nodes[1].port.onmessage({ data: { stopped: true } });
+  assert.ok(nodes[1].context.closed);
+  assert.ok(statuses.length);
+});
 
 test('stopping releases the microphone at once and still transcribes what was recorded', async () => {
   const { mic, nodes, tracks, statuses, texts, calls, say } = microphone();
