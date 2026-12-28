@@ -1,6 +1,5 @@
 import argparse
 import errno
-import os
 import signal
 import subprocess
 import sys
@@ -21,6 +20,17 @@ from .server import Entry, serve
 from .transcriber import Transcriber
 
 
+# Isolated (-I), Python does not look for modules in the folder where the terminal is: a repository with its own `argparse.py`
+# would run as soon as the panel opens there. `-m` does look there first, and `-P` only exists since Python 3.11.
+RELAUNCH = 'import sys; sys.path.insert(0, sys.argv.pop(1)); from meetintune.cli import main; main()'
+
+
+def relaunched(arguments):
+    """The command that starts the panel again in UTF-8 mode, from this same package however it was started."""
+    package = str(Path(__file__).resolve().parent.parent)
+    return [sys.executable, '-I', '-X', 'utf8', '-c', RELAUNCH, package, *arguments]
+
+
 def in_utf8():
     """On Windows, Python reads files and programs with the regional code page unless it runs in UTF-8 mode.
 
@@ -29,12 +39,8 @@ def in_utf8():
     """
     if sys.platform != 'win32' or sys.flags.utf8_mode:
         return
-    # It relaunches as a module: that works whether it started with `assistant.py` or the installed `meetintune` command.
-    package = str(Path(__file__).resolve().parent.parent)
-    path = os.pathsep.join(filter(None, (package, os.environ.get('PYTHONPATH'))))
     try:
-        sys.exit(subprocess.run([sys.executable, '-X', 'utf8', '-m', 'meetintune', *sys.argv[1:]],
-                                env={**os.environ, 'PYTHONPATH': path}).returncode)
+        sys.exit(subprocess.run(relaunched(sys.argv[1:])).returncode)
     except KeyboardInterrupt:
         sys.exit(0)
 
