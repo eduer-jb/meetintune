@@ -71,10 +71,17 @@ def is_data(git, shared=None):
             and all((shared / name).is_dir() and os.access(shared / name, os.X_OK) for name in ('objects', 'refs')))
 
 
+def on_this_computer(path):
+    """The path a repository names. On Windows, just looking at one such as `//server/x` sends that server the login of the person."""
+    if re.match(r'[\\/]{2}', path):
+        raise ValueError('It names another computer')
+    return path
+
+
 def other_roots(git):
     """The folders that the settings in `git` name as a root, in any section: which one counts is for git to say."""
     texts = [small_text(git / name) for name in ('config', 'config.worktree') if os.path.lexists(git / name)]
-    return [found.strip().strip('"') for text in texts for found in WORKTREE.findall(text)]
+    return [on_this_computer(found.strip().strip('"')) for text in texts for found in WORKTREE.findall(text)]
 
 
 def is_a_root(git):
@@ -88,11 +95,11 @@ def is_a_root(git):
             return is_data(git) and not os.path.lexists(git / 'commondir') and not other_roots(git)
         # A worktree or a submodule keeps its data in another folder, which names this one too.
         found = re.fullmatch(r'gitdir: ([^\n]+)\s*', small_text(git))
-        data = git.parent / found.group(1) if found else git
+        data = git.parent / on_this_computer(found.group(1)) if found else git
         if (data / 'gitdir').is_file():
-            back = data / small_text(data / 'gitdir').strip()
+            back = data / on_this_computer(small_text(data / 'gitdir').strip())
             return (os.path.realpath(back) == os.path.realpath(git) and not other_roots(data)
-                    and is_data(data, data / small_text(data / 'commondir').strip()))
+                    and is_data(data, data / on_this_computer(small_text(data / 'commondir').strip())))
         named = other_roots(data)
         return (bool(named) and all(os.path.realpath(data / name) == os.path.realpath(git.parent) for name in named)
                 and is_data(data))

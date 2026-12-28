@@ -82,7 +82,7 @@ The first stable version.
 - Passwords with commas, `@` or only digits, and the default values in code, are hidden. Citations such as `token_service.py:create_token` and ordinary sentences are not.
 - Deleting a question or a session stops its agent and frees its turn. An answer is no longer lost because the agent left a program running.
 - The card says why an agent failed instead of showing a Python error.
-- Copilot no longer starts what a repository brings in three more cases: extensions in `.github/extensions/`, a hook whose name ends in `.JSON`, and a false `.git` in a subfolder that hid the files above it.
+- Copilot no longer starts what a repository brings in four more cases: extensions in `.github/extensions/`, a hook in a subfolder of `.github/hooks/` or whose name ends in `.JSON`, and a false `.git` in a subfolder that hid the files above it.
 - The panel asks at most 60 questions an hour on its own. The rest wait in the list for **Ask**. **Stop** also leaves out a flood of questions still to be read, except the last ones.
 - More secret files are kept from the agent, such as `prod.env`, `secret.yml` or `.pgpass`, and more credentials are hidden: `encryptionKey`, `AccountKey=`, `passphrase:` and `<password>…</password>`.
 - The downloaded summary leaves diagrams as text, and one more way of writing an image: some viewers fetched what they name.

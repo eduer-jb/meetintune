@@ -36,7 +36,7 @@ NO_ANSWER_LASTS = 600
 MAX_AN_HOUR = 60
 # Seconds of each turn given to what was just heard: with thousands of questions at once, the panel still answers.
 TAKE_IN = .1
-# What still waits to be looked at when listening stops: enough for the last thing said, not for a flood.
+# Texts that still wait to be looked at when listening stops: enough for the last thing said, not for a flood.
 LEFT_ON_STOP = 10
 TOO_MANY = N_('Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.')
 # Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
@@ -505,8 +505,9 @@ class Meeting:
                            if self.state != 'paused' or event.get('type') == 'end')
 
     def leave_the_last_locked(self):
-        while len(self.unread) > LEFT_ON_STOP:
-            self.unread.popleft()
+        if len(self.unread) > LEFT_ON_STOP:  # The unfinished phrases, which nobody reads, do not count.
+            said = [heard for heard in self.unread if heard[0].get('type') in ('final', 'question')]
+            self.unread = deque(said[-LEFT_ON_STOP:])
 
     def take_in_locked(self):
         until = time.monotonic() + TAKE_IN
