@@ -32,6 +32,9 @@ UNSAVED = N_('The sessions could not be saved to disk. The panel keeps trying: d
 SAVE_AGAIN = 5  # Seconds between two tries.
 # Seconds during which a "no evidence" is reused for the same question in the same context.
 NO_ANSWER_LASTS = 600
+# Questions asked on their own in an hour. A meeting stays below; a transcript written to spend the account does not.
+MAX_AN_HOUR = 60
+TOO_MANY = N_('Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.')
 # Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
 LAST_PHRASES = 5
 # What the person can send to the agent by hand: what was not asked, and what got no answer.
@@ -92,6 +95,7 @@ class Meeting:
         self.inbox = deque(maxlen=24)
         self.heard = {}  # Each microphone generation that may still send audio.
         self.pending = deque()
+        self.asked = deque(maxlen=MAX_AN_HOUR)  # When each of the latest questions was asked without anyone pressing Ask.
         self.reviewing = set()
         self.queries = {}  # By question, to stop the one of a question that is deleted.
         self.next_question = 1 + max((key for session in self.sessions.values() for key in session.questions),
@@ -541,7 +545,10 @@ class Meeting:
             question.translation, question.origin, question.checked = known.translation, origin, known.checked
         elif held:
             pass
+        elif ready and len(self.asked) == MAX_AN_HOUR and time.monotonic() - self.asked[0] < 3600:
+            question.status, question.note = 'held', t(TOO_MANY)
         elif ready:
+            self.asked.append(time.monotonic())
             if here:
                 self.message = ''
             self.pending.append((question, session, context))

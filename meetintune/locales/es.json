@@ -57,6 +57,7 @@
   "%Y-%m-%d %H:%M": "%d/%m/%Y %H:%M",
   ",": ".",
   "Not asked: the session had no agent or folder.": "No se consultó: la sesión no tenía agente o carpeta.",
+  "Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.": "No se consultó: el panel ya hizo 60 preguntas por su cuenta en la última hora. Pulsa Consultar para enviar esta.",
   "Not asked: it looks like a filler or it lacks a subject.": "No se consultó: parece una muletilla o le falta el tema.",
   "{agent} did not find enough evidence to answer.": "{agent} no encontró evidencia suficiente para responder.",
   "{agent} took too long on this query.": "{agent} tardó demasiado en esta consulta.",

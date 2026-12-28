@@ -5,7 +5,7 @@ import tempfile
 from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, cleaned, count, explained, instructions_for, parse_object, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, claude_models
-from .system import run_agent
+from .system import own_root, run_agent
 
 
 # Tools by the sources of the session. The web is the search engine alone: without WebFetch the agent cannot
@@ -34,6 +34,7 @@ class Claude:
                    '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
         request = {'type': 'control_request', 'request_id': '1', 'request': {'subtype': 'initialize'}}
         with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            own_root(empty)
             run = run_agent(command, given=json.dumps(request) + '\n', cwd=empty, timeout=LIST_TIMEOUT, env=environment())
         return claude_models(run.stdout)
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from .answer import SCHEMA, SECRET_FILES, TIMEOUT, AgentError, count, explained, instructions_for, reason_from, reply_from, request_for, spent
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
-from .system import run_agent
+from .system import own_root, run_agent
 
 
 # Codex sometimes answers show=false without opening any file; with this line it searches before giving up.
@@ -70,6 +70,7 @@ class Codex:
 
     def models(self, extensions=False):
         with tempfile.TemporaryDirectory(prefix='meetintune-models-') as empty:
+            own_root(empty)
             run = run_agent([self.executable, 'debug', 'models'], stdin=subprocess.DEVNULL, cwd=empty, timeout=LIST_TIMEOUT)
         given = json.loads('\n'.join(lines_of(run)))['models']
         # Without a connection Codex gives every model of the program and says nothing: those of the account are the ones

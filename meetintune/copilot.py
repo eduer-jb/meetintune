@@ -9,7 +9,7 @@ from .answer import AS_JSON, TIMEOUT, AgentError, explained, instructions_for, p
 from .context import needs_extensions
 from .i18n import t
 from .models import LIST_TIMEOUT, lines_of, option
-from .system import run_agent
+from .system import own_root, run_agent
 
 
 # Copilot edits files and runs commands if it is allowed to. The deny rules hold only for the query
@@ -24,6 +24,8 @@ NOT_READING = ['--excluded-tools', 'session_store_sql', 'sql', 'web_fetch', 'web
 
 # It would approve every tool and trust the folder without asking, whatever the rules of the query say.
 ALLOW_ALL = 'COPILOT_ALLOW_ALL'
+# With it, a query would start the extensions of the repository: programs, like its hooks.
+LOAD_EXTENSIONS = 'GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS'
 
 
 class Copilot:
@@ -48,6 +50,7 @@ class Copilot:
                         shutil.copyfile(source / name, Path(home) / name)
             empty = Path(home) / 'empty'
             empty.mkdir()
+            own_root(empty)
             messages = [{'id': 1, 'method': 'initialize', 'params': {'protocolVersion': 1, 'clientCapabilities': {}}},
                         {'id': 2, 'method': 'session/new', 'params': {'cwd': str(empty), 'mcpServers': []}}]
             run = run_agent([self.executable, '--acp', '--no-auto-update', '--disable-builtin-mcps'],
@@ -75,7 +78,8 @@ class Copilot:
         # In a folder Copilot trusts, it loads the hooks and MCP servers of the repository: programs that run as the
         # person, which no deny rule of the query stops.
         needs_extensions(context, 'copilot', self.name)
-        environment = {name: value for name, value in os.environ.items() if name.upper() != ALLOW_ALL}
+        never = (ALLOW_ALL,) if 'extensions' in context.allow else (ALLOW_ALL, LOAD_EXTENSIONS)
+        environment = {name: value for name, value in os.environ.items() if name.upper() not in never}
         with tempfile.TemporaryDirectory(prefix='meetintune-copilot-') as directory:
             usage = Path(directory) / 'usage.json'
             command = [self.executable, '--prompt', f'{instructions_for(context)}\n{AS_JSON}\n\n{request_for(context, question)}',
