@@ -39,6 +39,15 @@ A meeting in English can be read in Spanish, or the other way round: the card sh
 
 How it protects your data and what its limits are is in [SECURITY.md](SECURITY.md).
 
+## Install
+
+Four steps; [docs/setup.md](docs/setup.md) has each one with its commands for macOS, Linux and Windows, and what to do if one fails.
+
+1. **Download the project:** `git clone --branch v1.0.0 https://github.com/eduer-jb/meetintune.git`, then `cd meetintune`. It needs Python 3.9 or later and no packages.
+2. **Have an agent installed, signed in and up to date:** Claude Code, Codex, Antigravity, Copilot or OpenCode. The panel uses options that only recent versions accept: with an old agent the **Model** list stays empty and the queries fail. Update it before the first meeting (`claude update` for Claude Code).
+3. **Install Whisper:** `brew install whisper-cpp` on macOS. On macOS 13 or earlier Homebrew builds it and its dependencies from source, which takes hours: build whisper.cpp alone, in about a minute, with [these commands](docs/setup.md#3-install-whisper). On Linux and Windows the panel shows the command.
+4. **Download the model** (487 MB) into the data folder, with the command in [the guide](docs/setup.md#4-download-the-model) or in the panel.
+
 ## Open the panel
 
 Run `python3 assistant.py --profile --open` in a terminal from this folder (on Windows, `python assistant.py --profile --open` in PowerShell). The panel opens at `http://127.0.0.1:8767/`. Use it in any current browser; to share the audio of a tab, in Chrome, Edge or another Chromium-based browser. The terminal shows an entry link: the first time, enter with it (`--open` does it for you) and Chrome stores your machine's access key. The link works only once; when it is used, the terminal shows another one in case you want to enter from another browser.
