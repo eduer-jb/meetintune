@@ -6,6 +6,9 @@ Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version cou
 
 The first stable version.
 
+- **The install steps are in order and in one place.** The README opens with the four steps, and `docs/setup.md` follows them: download the project, have an up-to-date agent, install Whisper, download the model. The guide is also in Spanish, in `docs/setup.es.md`.
+- The guides say to update the agent before the first meeting: an old Claude Code does not accept the options the panel uses, so the **Model** list stays empty and the queries fail.
+- **On macOS 13 or earlier**, where `brew install whisper-cpp` builds dozens of dependencies from source for hours, the guide and the panel point to building whisper.cpp alone into the data folder, in about a minute.
 - **Each session can choose the model of its agent.** The panel lists the ones your account has, as the agent itself gives them, and goes before the model given in the terminal.
 - **Antigravity no longer searches the web with "Folder only".** Its own search was available in every query and its permission rules do not stop it. Now each query only has the tools for its sources.
 - **"Folder and web" looks in the folder first**, and searches the web only when the folder does not have the answer. Claude Code sometimes searched both at once, or searched to confirm what it had already found.

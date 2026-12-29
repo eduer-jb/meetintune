@@ -1,18 +1,65 @@
 # How to run Meet in Tune
 
+English · [Español](setup.es.md)
+
 Meet in Tune is a local panel that listens to a meeting, detects the questions and answers them with Claude Code, Codex, Antigravity, Copilot or OpenCode using a folder on your machine as context. Everything runs on your machine: the audio is transcribed with local Whisper and only the detected questions are sent to the agent.
 
 ## Requirements
 
 - macOS, Linux or Windows, with a current browser. Sharing the audio of a tab needs Chrome, Edge or another Chromium-based browser; in Firefox or Safari, the meeting is heard through a virtual audio device (see **Listen to meeting**, below).
 - Python 3.9 or later. On macOS it comes with the Xcode command line tools (`xcode-select --install`). The project uses no pip packages.
-- At least one agent installed and signed in: Claude Code, Codex, Antigravity CLI, GitHub Copilot CLI or OpenCode. It was tested with Claude Code 2.1.347, Codex 0.177.4, Antigravity CLI 1.5.31, Copilot CLI 1.0.126 and OpenCode 2.5.1; an older version may not accept the options the panel uses.
+- At least one agent installed, signed in and up to date: Claude Code, Codex, Antigravity CLI, GitHub Copilot CLI or OpenCode. The panel uses options that only recent versions accept, so update the agent before the first meeting (see step 2).
 
 ## Installation
 
-These steps are the ones for macOS. On Linux and Windows, open the panel and follow **How to set it up**, under **Transcription**: it shows the same commands adapted to your system, ready to copy.
+Four steps, in this order. The commands are the ones for macOS; where Linux or Windows differ, the step says so.
 
-On Debian or Ubuntu, Whisper is the official whisper.cpp build unpacked in the data folder; only its system library needs `sudo` (use `whisper-bin-ubuntu-arm64` on ARM):
+### 1. Download the project
+
+In the terminal, go to the folder where you want to keep it and run:
+
+```sh
+git clone --branch v1.0.0 https://github.com/eduer-jb/meetintune.git
+cd meetintune
+```
+
+### 2. Install the agent, sign in and update it
+
+If you do not have an agent yet, open the panel (see **Open the panel**, below): under **Answering agent** it shows the install command of each one for your system.
+
+Sign in with `claude auth login`, `codex login`, `agy login`, `copilot login` or `opencode auth login`.
+
+**Update the agent to its current version.** An agent installed months ago does not know the options the panel passes to it: the **Model** list stays empty and every question ends in a query error such as `unknown option '--restricted'`. For Claude Code:
+
+```sh
+claude update
+claude --version
+```
+
+The panel was tested with Claude Code 2.1.347, Codex 0.177.4, Antigravity CLI 1.5.31, Copilot CLI 1.0.126 and OpenCode 2.5.1. A version older than those is not supported.
+
+### 3. Install Whisper
+
+**macOS**, with [Homebrew](https://brew.sh):
+
+```sh
+brew install whisper-cpp
+```
+
+**macOS 13 or earlier, or if that command starts compiling.** Homebrew only has ready-made packages for the most recent versions of macOS. On an older one it builds whisper.cpp and dozens of dependencies (LLVM, Rust) from source: it takes hours, may fail, and may change the `python3` of your system on the way. Stop it with Ctrl+C and build whisper.cpp alone, which takes about a minute with the compiler macOS already has. It needs [CMake](https://cmake.org/download/):
+
+```sh
+git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+cmake --build build -j --target whisper-cli
+mkdir -p ~/Library/Application\ Support/MeetInTune/whisper
+cp build/bin/whisper-cli ~/Library/Application\ Support/MeetInTune/whisper/
+```
+
+The panel finds `whisper-cli` in that folder on its own; nothing is installed outside it and the `whisper.cpp` folder can be deleted afterwards.
+
+**Debian or Ubuntu.** Whisper is the official whisper.cpp build unpacked in the data folder; only its system library needs `sudo` (use `whisper-bin-ubuntu-arm64` on ARM):
 
 ```sh
 sudo apt install -y libgomp1
@@ -20,37 +67,31 @@ mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/MeetInTune/whisper" && cd "$_"
 curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz | tar -xz
 ```
 
-1. Install Whisper with [Homebrew](https://brew.sh):
+**Windows and other Linux systems.** Open the panel and follow **How to set it up**, under **Transcription**: it shows the commands for your system, ready to copy.
 
-   ```sh
-   brew install whisper-cpp
-   ```
+### 4. Download the model
 
-2. Download the transcription model (487 MB) and the voice detector (less than 1 MB):
+The transcription model (487 MB) and the voice detector (less than 1 MB):
 
-   ```sh
-   mkdir -p ~/Library/Application\ Support/MeetInTune/models
-   cd ~/Library/Application\ Support/MeetInTune/models
-   curl -fL -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
-   curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
-   shasum -a 256 *.bin
-   ```
+```sh
+mkdir -p ~/Library/Application\ Support/MeetInTune/models
+cd ~/Library/Application\ Support/MeetInTune/models
+curl -fL -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+shasum -a 256 *.bin
+```
 
-   The last line shows the hash of each file: compare it with the ones in [SECURITY.md](../SECURITY.md#verify-what-you-download).
-
-3. Check that the agent answers in the terminal. If it is not signed in, run `claude auth login`, `codex login`, `agy login`, `copilot login` or `opencode auth login`.
+The last line shows the hash of each file: compare it with the ones in [SECURITY.md](../SECURITY.md#verify-what-you-download). On Linux and Windows the panel shows this command for your system, next to the one of step 3.
 
 ## Open the panel
 
-The first time, download the project. In the terminal, go to the folder where you want to keep it and run:
+From the `meetintune` folder of step 1:
 
 ```sh
-git clone --branch v1.0.0 https://github.com/eduer-jb/meetintune.git
-cd meetintune
 python3 assistant.py --profile --open
 ```
 
-After that, open it from the `meetintune` folder with only the last line. On Windows, from PowerShell, that line is `python assistant.py --profile --open`.
+On Windows, from PowerShell, that line is `python assistant.py --profile --open`.
 
 If you installed it with `pipx` or `uvx` (see the [README](../README.md)), the command is `meetintune --profile --open` from any folder.
 
@@ -84,10 +125,12 @@ Listening and transcribing spend no tokens. Each detected question, however, is 
 
 ## If something fails
 
-- **The panel says local Whisper is not available yet:** `whisper-cpp` is missing or the file `ggml-small.bin` is not in the `models` subfolder of the data folder (on macOS, `~/Library/Application Support/MeetInTune/models/`). The panel says so under **Transcription**, with the steps for your system.
+- **`brew install whisper-cpp` has been compiling for a long time:** your macOS no longer gets ready-made packages from Homebrew. Stop it with Ctrl+C and build whisper.cpp alone, as step 3 of **Installation** says.
+- **The Model list only offers "Default"**, and the panel says the agent did not give the models of your account: most often the agent is too old to accept the options the panel uses, not a problem with your account. Update it (`claude update` for Claude Code) and come back to the panel: it asks for the list again.
+- **The panel says local Whisper is not available yet:** the `whisper-cli` program is missing or the file `ggml-small.bin` is not in the `models` subfolder of the data folder (on macOS, `~/Library/Application Support/MeetInTune/models/`). The panel says so under **Transcription**, with the steps for your system.
 - **The panel says "Access key needed":** that browser does not have the key yet. It happens in another browser, in a private window and after clearing the site's data. Copy into it the most recent link that Terminal shows: after each use Terminal prints a new one under "Link for another browser". A private window forgets the key when it closes.
 - **Port 8767 is in use:** Meet in Tune is probably already open. Use that panel, or close it with Ctrl+C in its terminal and open it again. Only one panel at a time can use your saved sessions: a second one with `--profile` does not open, and says where the first one is. If another program has the port, choose a different one: `python3 assistant.py --profile --open --port 8770`.
-- **A query error on every card:** the agent is not signed in or its version is old. Try it in Terminal inside the context folder.
+- **A query error on every card:** the agent is not signed in or its version is old. If the card says `unknown option`, update the agent (`claude update` for Claude Code). Otherwise, try it in Terminal inside the context folder.
 - **It does not detect the questions:** open the panel with `--log-phrases` and look in Terminal at which phrases it is transcribing.
 
 ## Uninstall

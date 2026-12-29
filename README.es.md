@@ -40,6 +40,15 @@ Una reunión en inglés se puede leer en español, o al revés: la tarjeta muest
 
 Cómo protege tus datos y qué límites tiene está en [SECURITY.md](SECURITY.md).
 
+## Instalar
+
+Cuatro pasos; [docs/setup.es.md](docs/setup.es.md) tiene cada uno con sus comandos para macOS, Linux y Windows, y qué hacer si alguno falla.
+
+1. **Descarga el proyecto:** `git clone --branch v1.0.0 https://github.com/eduer-jb/meetintune.git` y luego `cd meetintune`. Necesita Python 3.9 o posterior y ningún paquete.
+2. **Ten un agente instalado, con la sesión iniciada y actualizado:** Claude Code, Codex, Antigravity, Copilot u OpenCode. El panel usa opciones que solo aceptan las versiones recientes: con un agente antiguo la lista **Modelo** queda vacía y las consultas fallan. Actualízalo antes de la primera reunión (`claude update` en Claude Code).
+3. **Instala Whisper:** `brew install whisper-cpp` en macOS. En macOS 13 o anterior Homebrew lo compila con sus dependencias desde el código fuente, y tarda horas: compila solo whisper.cpp, en cerca de un minuto, con [estos comandos](docs/setup.es.md#3-instala-whisper). En Linux y Windows el panel muestra el comando.
+4. **Descarga el modelo** (487 MB) en la carpeta de datos, con el comando de [la guía](docs/setup.es.md#4-descarga-el-modelo) o del panel.
+
 ## Abrir el panel
 
 Ejecuta `python3 assistant.py --profile --open` en una terminal desde esta carpeta (en Windows, `python assistant.py --profile --open` en PowerShell). El panel se abre en `http://127.0.0.1:8767/`. Úsalo en cualquier navegador actual; para compartir el audio de una pestaña, en Chrome, Edge u otro navegador basado en Chromium. La terminal muestra un enlace de entrada: la primera vez entra con él (`--open` lo hace por ti) y Chrome guarda la clave de acceso de tu equipo. El enlace sirve una sola vez; al usarlo, la terminal muestra otro por si quieres entrar desde otro navegador.
@@ -59,7 +68,7 @@ uvx --from git+https://github.com/eduer-jb/meetintune.git@v1.0.0 meetintune --pr
 
 Desde una copia del repositorio sirve `pipx install .`. El paquete no instala nada más: Meet in Tune solo usa la biblioteca estándar de Python. No está en PyPI: un paquete con este nombre allí no es este proyecto, así que no ejecutes `pip install meetintune`.
 
-Para quitarlo, mira [Uninstall](docs/setup.md#uninstall), en inglés.
+Para quitarlo, mira [Desinstalar](docs/setup.es.md#desinstalar).
 
 ### Sistemas
 

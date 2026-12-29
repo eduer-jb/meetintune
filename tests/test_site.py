@@ -8,7 +8,8 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = 'https://eduer-jb.github.io/meetintune/'
-DOCUMENTS = ('README.md', 'README.es.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'docs/setup.md')
+DOCUMENTS = ('README.md', 'README.es.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'docs/setup.md',
+             'docs/setup.es.md')
 
 
 def local(address):
