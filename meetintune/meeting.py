@@ -446,6 +446,7 @@ class Meeting:
     def finish_locked(self, message):
         if self.state == 'running':
             self.seconds += time.monotonic() - self.started
+            self.read_the_last_locked()
             # A question heard right before stopping still waits in the inbox: it is not lost.
             for event in self.inbox:
                 if event.get('type') == 'question' and isinstance(event.get('text'), str):
@@ -503,6 +504,14 @@ class Meeting:
         self.inbox.clear()
         self.unread.extend((event, self.session, self.transcript) for event in events
                            if self.state != 'paused' or event.get('type') == 'end')
+
+    def read_the_last_locked(self):
+        """What the transcript got right before stopping, which the next turn would only read on listening again."""
+        try:
+            events = self.transcript.read() if self.transcript else []
+        except OSError:
+            return
+        self.unread.extend((event, self.session, self.transcript) for event in events if event.get('type') != 'end')
 
     def leave_the_last_locked(self):
         if len(self.unread) > LEFT_ON_STOP:  # The unfinished phrases, which nobody reads, do not count.

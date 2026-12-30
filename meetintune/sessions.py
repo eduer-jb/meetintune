@@ -10,7 +10,7 @@ from typing import Optional
 from .answer import FIELDS, clean_tokens, spent
 from .context import Context, readable
 from .i18n import t
-from .system import SUPPORT
+from .system import NO_LINK, SUPPORT
 
 
 SESSIONS = SUPPORT / 'sessions.json'
@@ -301,7 +301,7 @@ class ProfileLock:
     def take(self):
         """Returns False if another panel has it. Raises OSError where nothing can be locked."""
         private_folder(self.path.parent)
-        handle = open(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600), 'r+b', buffering=0)
+        handle = open(os.open(self.path, os.O_RDWR | os.O_CREAT | NO_LINK, 0o600), 'r+b', buffering=0)
         try:
             lock(handle, self.PLACE)
         except (BlockingIOError, PermissionError):

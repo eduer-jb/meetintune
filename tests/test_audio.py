@@ -23,7 +23,7 @@ from meetintune.server import serve
 from meetintune.sessions import Session
 from meetintune.transcriber import Transcriber
 from meetintune.transcription import Transcript
-from meetintune.whisper import AUDIO_FOLDER, Whisper, clear_leftovers, plain
+from meetintune.whisper import AUDIO_FOLDER, Whisper, clear_leftovers, plain, reachable
 
 
 PHRASES = Path(__file__).parent / 'fixtures/phrases.txt'
@@ -118,6 +118,14 @@ class DetectionTest(unittest.TestCase):
                 detected([text], language)
                 list(extract_questions(text, language))
         self.assertLess(time.monotonic() - started, 3)
+
+
+    def test_a_doubt_announced_with_a_comma_is_a_question(self):
+        for text in ('Una duda, qué pasa si falla el pago.', 'Otra pregunta, cuándo se despliega.', 'Tengo otra duda: cómo se revierte.',
+                     'Una duda es qué pasa si falla el pago.'):
+            with self.subTest(text):
+                self.assertEqual(len(list(extract_questions(text, 'es'))), 1)
+        self.assertEqual(list(extract_questions('Otra duda menos, ya quedó listo.', 'es')), [])
 
 
 class AudioTest(unittest.TestCase):
@@ -292,9 +300,13 @@ class AudioTest(unittest.TestCase):
                 return Whisper(model, 'whisper-cli', detector).transcribe(recording(), '', 'es')
 
         question, echo = '¿Qué job sincroniza los datos?', 'Reunión técnica sobre despliegues, rutas, usuarios, jobs.'
-        self.assertEqual((heard(question, vad), heard(echo, vad)), (question, ''))
-        # Without the voice detector noise comes back as any part of the hint.
-        self.assertEqual((heard(question, self.root / 'no-vad.bin'), heard(echo, self.root / 'no-vad.bin')), ('', ''))
+        # Noise comes back as any part of the hint.
+        for detector in (vad, self.root / 'no-vad.bin'):
+            self.assertEqual((heard(question, detector), heard(echo, detector)), ('', ''))
+        # Said for real, it is kept; in its place, a phrase in another language had come out as a question of the hint.
+        self.assertEqual(heard(question, vad, 'Qué job sincroniza los datos.'), question)
+        self.assertEqual(heard('¿Cómo afecta la feature flag al backend?', vad, 'Which job retries the failed webhooks?'),
+                         'Which job retries the failed webhooks?')
         # Said for real, it comes out again when Whisper listens without the hint.
         self.assertEqual(heard(question, self.root / 'no-vad.bin', 'Qué job sincroniza los datos.'), question)
         technical = '¿Cómo afecta la feature flag al backend?'
@@ -386,6 +398,27 @@ class AudioTest(unittest.TestCase):
         again = Transcript(0, path, positions)
         self.assertEqual(len(again.read()), 41)
         self.assertEqual(again.read(), [])
+
+
+    def test_reads_the_transcript_once_more_on_stopping(self):
+        path = self.root / 'call_live.jsonl'
+        path.write_text('', encoding='utf-8')
+        meeting = self.meeting('daily', transcript_path=path)
+        meeting.command('start', 'meeting')
+        with meeting.lock:  # The thread that follows the file cannot get in between.
+            with path.open('a', encoding='utf-8') as handle:
+                handle.write(json.dumps({'type': 'final', 'text': '¿Qué job sincroniza los usuarios?'}) + '\n')
+            meeting.finish_locked('')
+        self.wait_for(lambda: self.agent.asked == [('daily', '¿Qué job sincroniza los usuarios?')])
+
+    def test_whisper_opens_a_model_in_a_folder_with_accents_on_windows(self):
+        data = Path('/Users/Muñoz/AppData/Local/MeetInTune/models')
+        audio = Path('/Users/Muñoz/AppData/Local/Temp/audio/input.wav')
+        self.assertEqual(reachable(data / 'ggml-small.bin', data, 'windows'), 'ggml-small.bin')
+        found = reachable(audio, data, 'windows')
+        self.assertTrue(found.isascii())
+        self.assertEqual(os.path.normpath(data / found), str(audio))
+        self.assertEqual(reachable(data / 'ggml-small.bin', data, 'macos'), str(data / 'ggml-small.bin'))
 
 
 if __name__ == '__main__':

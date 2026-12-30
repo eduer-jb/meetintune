@@ -71,7 +71,9 @@ curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper
 
 ### 4. Download the model
 
-The transcription model (487 MB) and the voice detector (less than 1 MB):
+The transcription model (487 MB) and the voice detector (less than 1 MB).
+
+**macOS:**
 
 ```sh
 mkdir -p ~/Library/Application\ Support/MeetInTune/models
@@ -81,7 +83,25 @@ curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero
 shasum -a 256 *.bin
 ```
 
-The last line shows the hash of each file: compare it with the ones in [SECURITY.md](../SECURITY.md#verify-what-you-download). On Linux and Windows the panel shows this command for your system, next to the one of step 3.
+**Linux:**
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/MeetInTune/models" && cd "$_"
+curl -fL -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+sha256sum *.bin
+```
+
+**Windows**, from PowerShell:
+
+```powershell
+mkdir -Force "$env:LOCALAPPDATA\MeetInTune\models" | Out-Null; cd "$env:LOCALAPPDATA\MeetInTune\models"
+curl.exe -L -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+curl.exe -L -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+Get-FileHash *.bin
+```
+
+The last line shows the hash of each file: compare it with the ones in [SECURITY.md](../SECURITY.md#verify-what-you-download).
 
 ## Open the panel
 
@@ -113,11 +133,13 @@ Firefox and Safari share a tab without its audio, and a desktop Zoom or Teams ha
 
 - **macOS:** `brew install --cask blackhole-2ch`. In Audio MIDI Setup, create a Multi-Output Device with your speakers or headphones and BlackHole 2ch, and choose it as the output in System Settings, Sound.
 - **Windows:** install [VB-CABLE](https://vb-audio.com/Cable/) and choose CABLE Input as the speaker of the meeting. To keep hearing it, turn on "Listen to this device" in the properties of CABLE Output.
-- **Linux:** PipeWire and PulseAudio already offer each output as an input named "Monitor of …".
+- **Linux:** PipeWire and PulseAudio already offer each output as an input named "Monitor of …". Firefox lists it; Chrome does not. In Chrome, share the tab with its audio, or install `pavucontrol` and, while the panel listens, choose the monitor for Chrome in its **Recording** tab.
 
 Then choose **Audio device** in **Meeting audio**, pick that device (BlackHole 2ch, CABLE Output or the monitor) and press **Listen to meeting**.
 
 Each card can be collapsed, copied, deleted or continued in Terminal with **Go deeper**. The arrow on each session downloads a Markdown summary with its questions and answers.
+
+The first time you use **Go deeper** in a folder, Claude Code asks whether you trust it. Read the question and choose yes if the project is yours: with the option that comes selected, it closes.
 
 ## Token spend
 
@@ -129,7 +151,7 @@ Listening and transcribing spend no tokens. Each detected question, however, is 
 - **The Model list only offers "Default"**, and the panel says the agent did not give the models of your account: most often the agent is too old to accept the options the panel uses, not a problem with your account. Update it (`claude update` for Claude Code) and come back to the panel: it asks for the list again.
 - **The panel says local Whisper is not available yet:** the `whisper-cli` program is missing or the file `ggml-small.bin` is not in the `models` subfolder of the data folder (on macOS, `~/Library/Application Support/MeetInTune/models/`). The panel says so under **Transcription**, with the steps for your system.
 - **The panel says "Access key needed":** that browser does not have the key yet. It happens in another browser, in a private window and after clearing the site's data. Copy into it the most recent link that Terminal shows: after each use Terminal prints a new one under "Link for another browser". A private window forgets the key when it closes.
-- **Port 8767 is in use:** Meet in Tune is probably already open. Use that panel, or close it with Ctrl+C in its terminal and open it again. Only one panel at a time can use your saved sessions: a second one with `--profile` does not open, and says where the first one is. If another program has the port, choose a different one: `python3 assistant.py --profile --open --port 8770`.
+- **Port 8767 is in use:** Meet in Tune is probably already open. Use that panel, or close it with Ctrl+C in its terminal and open it again. Only one panel at a time can use your saved sessions: a second one with `--profile` does not open, and says where the first one is. If another program has the port, choose a different one: `python3 assistant.py --profile --open --port 8770` (on Windows, `python`).
 - **A query error on every card:** the agent is not signed in or its version is old. If the card says `unknown option`, update the agent (`claude update` for Claude Code). Otherwise, try it in Terminal inside the context folder.
 - **It does not detect the questions:** open the panel with `--log-phrases` and look in Terminal at which phrases it is transcribing.
 

@@ -34,6 +34,8 @@ def powershell_environment(environ=None):
     return environ
 
 
+# Opening a file with it fails if the name is a symbolic link. Windows does not have it.
+NO_LINK = getattr(os, 'O_NOFOLLOW', 0)
 RUNNING = set()
 # Seconds the programs an agent leaves behind have to end on their own once it ended.
 LEFT_BEHIND = 1
@@ -230,6 +232,19 @@ def find_program(program, name=NAME, which=shutil.which, folders=None):
     return next((str(folder / file) for folder in folders if (folder / file).is_file()), None)
 
 
+def keep_absolute_path(environ=None):
+    """Leaves in `PATH` only the absolute folders, for the panel and for every program it starts.
+
+    With "." or an empty entry, a repository could bring its own `git` or `xdg-open` and they would run in its folder.
+    """
+    environ = os.environ if environ is None else environ
+    if environ.get('PATH'):
+        entries = environ['PATH'].split(os.pathsep)
+        environ['PATH'] = os.pathsep.join(entry for entry in entries if os.path.isabs(entry.strip('"')))
+    # Windows looks first in the current folder even when `PATH` does not name it.
+    environ['NoDefaultCurrentDirectoryInExePath'] = '1'
+
+
 def open_url(url):
     """Opens a page in the default browser."""
     if NAME == 'linux' and not any(os.environ.get(name) for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'BROWSER', 'WSL_DISTRO_NAME')):
@@ -253,7 +268,18 @@ def on_path(program):
     return shutil.which(program, path=os.pathsep.join(filter(os.path.isabs, os.get_exec_path())))
 
 
+# Seconds the folder picker stays open. Whoever left it there did not choose: it counts as cancelled.
+PICKING = 900
+
+
 def choose_folder(name=NAME, run=subprocess.run, which=on_path):
+    try:
+        return pick_folder(name, run, which)
+    except subprocess.TimeoutExpired:
+        return ''
+
+
+def pick_folder(name, run, which):
     """Shows the folder picker of the system and returns the chosen path ('' if it was cancelled).
 
     Raises OSError if the system offers no picker: the panel then asks to type the path.
@@ -265,7 +291,7 @@ def choose_folder(name=NAME, run=subprocess.run, which=on_path):
                   'on error number -128\n'
                   'return ""\n'
                   'end try')
-        return run(['/usr/bin/osascript', '-e', script], capture_output=True, text=True, timeout=120,
+        return run(['/usr/bin/osascript', '-e', script], capture_output=True, text=True, timeout=PICKING,
                    check=True).stdout.strip()
     if name == 'windows':
         script = ('Add-Type -AssemblyName System.Windows.Forms; '
@@ -274,13 +300,13 @@ def choose_folder(name=NAME, run=subprocess.run, which=on_path):
                   f"$dialog.Description = '{prompt}'; "
                   "if ($dialog.ShowDialog() -eq 'OK') { $dialog.SelectedPath }")
         return run([POWERSHELL, '-NoProfile', '-STA', '-Command', script], capture_output=True, text=True,
-                   encoding='utf-8', timeout=120, check=True, env=powershell_environment()).stdout.strip()
+                   encoding='utf-8', timeout=PICKING, check=True, env=powershell_environment()).stdout.strip()
     for program, arguments in (('zenity', ['--file-selection', '--directory', f'--title={prompt}']),
                                ('kdialog', ['--getexistingdirectory', str(Path.home()), '--title', prompt])):
         executable = which(program)
         if executable:
             # Both return 1 on cancel: it is not an error.
-            return run([executable, *arguments], capture_output=True, text=True, timeout=120).stdout.strip()
+            return run([executable, *arguments], capture_output=True, text=True, timeout=PICKING).stdout.strip()
     # Nobody reads this one: the server answers with its own message.
     raise OSError('This system has no folder picker (zenity or kdialog).')
 
@@ -335,7 +361,9 @@ def access_key(folder=None):
     folder.mkdir(parents=True, exist_ok=True)
     if folder == SUPPORT:
         folder.chmod(0o700)  # It will hold the key and the questions of the meetings: closed from the first start.
-    with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as handle:
+    if file.is_symlink():
+        file.unlink()  # The key is never written where a link leads.
+    with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | NO_LINK, 0o600), 'w') as handle:
         handle.write(key)
     file.chmod(0o600)
     return key
