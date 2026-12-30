@@ -4,7 +4,7 @@ Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version cou
 
 ## Unreleased
 
-What the tests on real Linux and Windows computers found, and a notice for listening forgotten on.
+Improvements for Linux and Windows, and a notice in case you forget the panel listening.
 
 - **"Are you still there?"** After an hour of listening without a word, the panel asks and waits a minute. Without an answer, listening stops on its own.
 - **On Windows, a user name with an accent or an "ñ" no longer leaves the panel without transcription.** Whisper closed when the path of its model had one.
