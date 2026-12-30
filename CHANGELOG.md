@@ -2,9 +2,9 @@
 
 Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version could change behavior.
 
-## Unreleased
+## 1.0.0 — 2026-12-27
 
-Improvements for Linux and Windows, and a notice in case you forget the panel listening.
+The first stable version.
 
 - **"Are you still there?"** After an hour of listening without a word, the panel asks and waits a minute. Without an answer, listening stops on its own.
 - **On Windows, a user name with an accent or an "ñ" no longer leaves the panel without transcription.** Whisper closed when the path of its model had one.
@@ -19,11 +19,6 @@ Improvements for Linux and Windows, and a notice in case you forget the panel li
 - A link of the folder that leads to a server is not followed when the panel lists its projects or, on Windows, when it checks the links for OpenCode.
 - Programs are no longer taken from the current folder when `PATH` has a relative entry, and the access key is not written through a link.
 - The guides install `bzip2` for Parakeet on Linux, offer the ARM programs on Windows and give the model commands of each system.
-
-## 1.0.0 — 2026-12-27
-
-The first stable version.
-
 - **The install steps are in order and in one place.** The README opens with the four steps, and `docs/setup.md` follows them: download the project, have an up-to-date agent, install Whisper, download the model. The guide is also in Spanish, in `docs/setup.es.md`.
 - The guides say to update the agent before the first meeting: an old Claude Code does not accept the options the panel uses, so the **Model** list stays empty and the queries fail.
 - **On macOS 13 or earlier**, where `brew install whisper-cpp` builds dozens of dependencies from source for hours, the guide and the panel point to building whisper.cpp alone into the data folder, in about a minute.
