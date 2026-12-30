@@ -1,8 +1,11 @@
+import _thread
 import argparse
 import errno
+import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__, i18n
@@ -15,20 +18,20 @@ from .i18n import t
 from .meeting import Meeting
 from .opencode import OpenCode
 from .sessions import ProfileLock, Session, SessionStore
-from .system import SUPPORT, access_key, find_program, open_url, stop_agents
+from .system import SUPPORT, access_key, find_program, keep_absolute_path, open_url, stop_agents
 from .server import Entry, serve
 from .transcriber import Transcriber
 
 
 # Isolated (-I), Python does not look for modules in the folder where the terminal is: a repository with its own `argparse.py`
 # would run as soon as the panel opens there. `-m` does look there first, and `-P` only exists since Python 3.11.
-RELAUNCH = 'import sys; sys.path.insert(0, sys.argv.pop(1)); from meetintune.cli import main; main()'
+RELAUNCH = 'import sys; sys.path.insert(0, sys.argv.pop(1)); from meetintune.cli import main; main(int(sys.argv.pop(1)))'
 
 
 def relaunched(arguments):
     """The command that starts the panel again in UTF-8 mode, from this same package however it was started."""
     package = str(Path(__file__).resolve().parent.parent)
-    return [sys.executable, '-I', '-X', 'utf8', '-c', RELAUNCH, package, *arguments]
+    return [sys.executable, '-I', '-X', 'utf8', '-c', RELAUNCH, package, str(os.getpid()), *arguments]
 
 
 def in_utf8():
@@ -43,6 +46,23 @@ def in_utf8():
         sys.exit(subprocess.run(relaunched(sys.argv[1:])).returncode)
     except KeyboardInterrupt:
         sys.exit(0)
+
+
+def close_with(process):
+    """On Windows, ending the first process from the Task Manager leaves this one open without a window: it closes too."""
+    if sys.platform != 'win32':
+        return
+    import ctypes
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x00100000, False, process)  # SYNCHRONIZE: only to wait for its end.
+
+    def wait():
+        kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0xFFFFFFFF)
+        _thread.interrupt_main()  # Like Ctrl+C.
+
+    if handle:
+        threading.Thread(target=wait, daemon=True).start()
 
 
 def close_on_signals():
@@ -80,8 +100,12 @@ def hold_sessions(browser):
     sys.exit(1)
 
 
-def main():
+def main(first=None):
+    """`first`: on Windows, the process that opened this one in UTF-8 mode."""
+    keep_absolute_path()
     in_utf8()
+    if first:
+        close_with(first)
     # The terminal speaks the language of the system; the panel says its own on every request.
     i18n.use(i18n.system_language())
     parser = argparse.ArgumentParser(prog='meetintune', description=t('Local Meet in Tune panel'))

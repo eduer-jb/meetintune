@@ -254,5 +254,6 @@
   "The audio device of the meeting is not available. Choose another one in Meeting audio.": "El dispositivo de audio de la reunión no está disponible. Elige otro en Audio de la reunión.",
   "This browser does not share the audio of a tab. In Meeting audio, choose Audio device, or use Chrome, Edge or another Chromium-based browser.": "Este navegador no comparte el audio de una pestaña. En Audio de la reunión, elige Dispositivo de audio, o usa Chrome, Edge u otro navegador basado en Chromium.",
   "https://eduer-jb.github.io/meetintune/": "https://eduer-jb.github.io/meetintune/es/",
-  "Meet in Tune website": "Sitio de Meet in Tune"
+  "Meet in Tune website": "Sitio de Meet in Tune",
+  "Only bzip2, which unpacks the download, needs sudo; on Fedora it is sudo dnf install bzip2.": "Solo bzip2, que descomprime la descarga, necesita sudo; en Fedora es sudo dnf install bzip2."
 }

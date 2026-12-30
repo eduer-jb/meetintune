@@ -12,7 +12,9 @@ LEAD_IN = re.compile(
     r'^(?:(?:(?:bueno|oye|oigan|a ver|una pregunta|tengo una (?:duda|pregunta)|por cierto|también|tambien|entonces|ahora|pero|pues|'
     r'o sea|ok|okay|eh+|em+|mm+|aj[aá]|perd[oó]n|disculp(?:a|e|en))\s*[,;:…]?'
     # These also start an ordinary sentence ("este servicio…"): they are a filler only before a comma.
-    r'|(?:este|mira|miren|digamos|claro|listo|bien|s[ií]|no)\s*[,…])\s+)+',
+    r'|(?:este|mira|miren|digamos|claro|listo|bien|s[ií]|no)\s*[,…]'
+    # And these, an indirect question: "una duda es qué pasa si…".
+    r'|(?:tengo\s+)?(?:una|otra)\s+(?:duda|consulta|pregunta)(?:\s+m[aá]s)?\s*[,;:…])\s+)+',
     re.IGNORECASE,
 )
 INTERROGATIVE = re.compile(

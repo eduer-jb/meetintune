@@ -13,7 +13,9 @@ from .system import own_root, run_agent
 TOOLS = {'folder': 'Read,Glob,Grep', 'both': 'Read,Glob,Grep,WebSearch', 'web': 'WebSearch'}
 
 # Denies reading and searching inside secret files, even when they are in the context folder.
-NO_SECRET_FILES = json.dumps({'permissions': {'deny': [f'Read({pattern})' for pattern in SECRET_FILES]}})
+NO_SECRET_FILES = {'permissions': {'deny': [f'Read({pattern})' for pattern in SECRET_FILES]}}
+# On its own, Claude Code adds to each query the branch, the name set in git and the latest commits of the folder.
+NO_GIT = {'includeGitInstructions': False}
 
 
 def environment():
@@ -56,8 +58,7 @@ class Claude:
                    '--tools', TOOLS.get(context.sources, TOOLS['folder']), '--no-chrome', '--effort', 'low',
                    '--max-turns', '20', '--output-format', 'json',
                    '--json-schema', json.dumps(SCHEMA), '--append-system-prompt', instructions_for(context)]
-        if 'secrets' not in context.allow:
-            command.extend(['--settings', NO_SECRET_FILES])
+        command.extend(['--settings', json.dumps(NO_GIT if 'secrets' in context.allow else {**NO_GIT, **NO_SECRET_FILES})])
         if context.sources != 'folder':
             # In dontAsk mode the search is denied unless it is allowed explicitly.
             command.append('--allowedTools=WebSearch')

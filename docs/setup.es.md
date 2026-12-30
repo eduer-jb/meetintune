@@ -71,7 +71,9 @@ curl -fL https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper
 
 ### 4. Descarga el modelo
 
-El modelo de transcripción (487 MB) y el detector de voz (menos de 1 MB):
+El modelo de transcripción (487 MB) y el detector de voz (menos de 1 MB).
+
+**macOS:**
 
 ```sh
 mkdir -p ~/Library/Application\ Support/MeetInTune/models
@@ -81,7 +83,25 @@ curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero
 shasum -a 256 *.bin
 ```
 
-La última línea muestra el hash de cada archivo: compáralo con los de [SECURITY.md](../SECURITY.md#verify-what-you-download), en inglés. En Linux y Windows el panel muestra este comando para tu sistema, junto al del paso 3.
+**Linux:**
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/MeetInTune/models" && cd "$_"
+curl -fL -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+curl -fL -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+sha256sum *.bin
+```
+
+**Windows**, desde PowerShell:
+
+```powershell
+mkdir -Force "$env:LOCALAPPDATA\MeetInTune\models" | Out-Null; cd "$env:LOCALAPPDATA\MeetInTune\models"
+curl.exe -L -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+curl.exe -L -O https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+Get-FileHash *.bin
+```
+
+La última línea muestra el hash de cada archivo: compáralo con los de [SECURITY.md](../SECURITY.md#verify-what-you-download), en inglés.
 
 ## Abrir el panel
 
@@ -113,11 +133,13 @@ Firefox y Safari comparten una pestaña sin su audio, y un Zoom o Teams de escri
 
 - **macOS:** `brew install --cask blackhole-2ch`. En Configuración de Audio MIDI, crea un Dispositivo de salida múltiple con tus parlantes o auriculares y BlackHole 2ch, y elígelo como salida en Ajustes del Sistema, Sonido.
 - **Windows:** instala [VB-CABLE](https://vb-audio.com/Cable/) y elige CABLE Input como altavoz de la reunión. Para seguir oyéndola, activa «Escuchar este dispositivo» en las propiedades de CABLE Output.
-- **Linux:** PipeWire y PulseAudio ya ofrecen cada salida como una entrada llamada «Monitor of …».
+- **Linux:** PipeWire y PulseAudio ya ofrecen cada salida como una entrada llamada «Monitor of …». Firefox la muestra; Chrome no. En Chrome, comparte la pestaña con su audio, o instala `pavucontrol` y, mientras el panel escucha, elige el monitor para Chrome en su pestaña **Grabación**.
 
 Después elige **Dispositivo de audio** en **Audio de la reunión**, selecciona ese dispositivo (BlackHole 2ch, CABLE Output o el monitor) y pulsa **Escuchar reunión**.
 
 Cada tarjeta se puede plegar, copiar, eliminar o continuar en la terminal con **Profundizar**. La flecha de cada sesión descarga un resumen en Markdown con sus preguntas y respuestas.
+
+La primera vez que usas **Profundizar** en una carpeta, Claude Code pregunta si confías en ella. Lee la pregunta y elige que sí, si el proyecto es tuyo: con la opción que viene marcada, se cierra.
 
 ## Gasto de tokens
 
@@ -129,7 +151,7 @@ Escuchar y transcribir no gastan tokens. Cada pregunta detectada, en cambio, es 
 - **La lista Modelo solo ofrece «Predeterminado»**, y el panel dice que el agente no dio los modelos de tu cuenta: lo más frecuente es que el agente sea demasiado antiguo para aceptar las opciones que usa el panel, no un problema de tu cuenta. Actualízalo (`claude update` en Claude Code) y vuelve al panel: pide la lista de nuevo.
 - **El panel dice que Whisper local todavía no está disponible:** falta el programa `whisper-cli` o el archivo `ggml-small.bin` no está en la subcarpeta `models` de la carpeta de datos (en macOS, `~/Library/Application Support/MeetInTune/models/`). El panel lo indica en **Transcripción**, con los pasos para tu sistema.
 - **El panel dice «Falta la clave de acceso»:** ese navegador todavía no tiene la clave. Pasa en otro navegador, en una ventana privada y después de borrar los datos del sitio. Copia en él el enlace más reciente que muestra la terminal: después de cada uso imprime uno nuevo bajo «Enlace para otro navegador». Una ventana privada olvida la clave al cerrarse.
-- **El puerto 8767 está en uso:** lo más probable es que Meet in Tune ya esté abierto. Usa ese panel, o ciérralo con Ctrl+C en su terminal y ábrelo de nuevo. Solo un panel a la vez puede usar tus sesiones guardadas: un segundo con `--profile` no se abre, y dice dónde está el primero. Si otro programa tiene el puerto, elige uno distinto: `python3 assistant.py --profile --open --port 8770`.
+- **El puerto 8767 está en uso:** lo más probable es que Meet in Tune ya esté abierto. Usa ese panel, o ciérralo con Ctrl+C en su terminal y ábrelo de nuevo. Solo un panel a la vez puede usar tus sesiones guardadas: un segundo con `--profile` no se abre, y dice dónde está el primero. Si otro programa tiene el puerto, elige uno distinto: `python3 assistant.py --profile --open --port 8770` (en Windows, `python`).
 - **Un error de consulta en cada tarjeta:** el agente no tiene la sesión iniciada o su versión es antigua. Si la tarjeta dice `unknown option`, actualiza el agente (`claude update` en Claude Code). Si no, pruébalo en la terminal dentro de la carpeta de contexto.
 - **No detecta las preguntas:** abre el panel con `--log-phrases` y mira en la terminal qué frases está transcribiendo.
 

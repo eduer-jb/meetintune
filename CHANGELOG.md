@@ -2,6 +2,23 @@
 
 Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version could change behavior.
 
+## Unreleased
+
+What the tests on real Linux and Windows computers found.
+
+- **On Windows, a user name with an accent or an "ñ" no longer leaves the panel without transcription.** Whisper closed when the path of its model had one.
+- **The linked conversation counts as evidence.** An answer that was only in it, and in no file, came back as "no evidence" with the smallest Claude model.
+- **A question nobody asked no longer appears.** With Whisper small, a phrase in another language than the one of the meeting could come out as a question of the hint that Whisper receives.
+- Claude Code no longer adds the branch, the git name and the latest commits of the folder to each query.
+- What a transcript file gets right before stopping is read then, not on listening again.
+- "Una duda, …" and "Otra pregunta, …" open a question even without question marks.
+- The folder picker waits 15 minutes instead of 2, and leaving it open counts as cancelling.
+- A folder path pasted with quotes, as Windows copies it, is accepted, and one too long for Windows says so.
+- On Windows, ending the first process of the panel from the Task Manager closes the whole panel.
+- A link of the folder that leads to a server is not followed when the panel lists its projects or, on Windows, when it checks the links for OpenCode.
+- Programs are no longer taken from the current folder when `PATH` has a relative entry, and the access key is not written through a link.
+- The guides install `bzip2` for Parakeet on Linux, offer the ARM programs on Windows and give the model commands of each system.
+
 ## 1.0.0 — 2026-12-27
 
 The first stable version.

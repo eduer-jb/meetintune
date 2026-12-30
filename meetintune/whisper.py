@@ -82,21 +82,21 @@ class Whisper:
                 output = Path(directory) / 'text'
                 wav.write_bytes(data)
                 prompt = f'{PROMPTS.get(language, VOCABULARY)} {vocabulary}'.strip()
-                command = [self.executable, '-m', str(self.model), '-l', language if language in PROMPTS else 'es',
-                           '-f', str(wav), '-otxt', '-of', str(output), '-nt', '-np']
+                near = self.model.parent
+                command = [self.executable, '-m', reachable(self.model, near), '-l', language if language in PROMPTS else 'es',
+                           '-f', reachable(wav, near), '-otxt', '-of', reachable(output, near), '-nt', '-np']
                 if prompt:
                     command.extend(['--prompt', prompt])
                 if self.vad.is_file():
-                    command.extend(['--vad', '-vm', str(self.vad)])
-                text = run_whisper(command, output)
-                # The voice detector already leaves noise empty: with it, a question like those of the hint is a real one.
-                hint = re.sub(r'[^.?]*\?', '', prompt) if self.vad.is_file() else prompt
-                if not echoes_vocabulary(text, hint):
+                    command.extend(['--vad', '-vm', reachable(self.vad, near)])
+                text = run_whisper(command, output, near)
+                # Not only with noise: a real phrase in another language than the one of the meeting may come out as a question of the hint.
+                if not echoes_vocabulary(text, prompt):
                     return text
                 # Somebody may have said just that: without the hint, a real phrase comes out again and noise does not.
                 start = command.index('--prompt')
                 try:
-                    again = run_whisper(command[:start] + command[start + 2:], output)
+                    again = run_whisper(command[:start] + command[start + 2:], output, near)
                 except subprocess.SubprocessError:
                     return ''
                 if alike(text, again):
@@ -128,14 +128,28 @@ def clear_leftovers(folder=None):
             continue
 
 
-def run_whisper(command, output):
+def reachable(path, folder, name=None):
+    """The path as whisper-cli can open it when it runs in `folder`.
+
+    On Windows the program closes if a path has an accent or an "ñ", as in the folder of a user called Muñoz. From the
+    folder of the models, the relative path to what lives in the same profile leaves that name out.
+    """
+    if (name or system.NAME) != 'windows' or str(path).isascii():
+        return str(path)
+    try:
+        return os.path.relpath(path, folder)
+    except ValueError:  # On another drive there is no relative path.
+        return str(path)
+
+
+def run_whisper(command, output, folder=None):
     written = output.with_suffix('.txt')
     written.unlink(missing_ok=True)
     try:
-        subprocess.run(command, check=True, capture_output=True, timeout=25)
+        subprocess.run(command, check=True, capture_output=True, timeout=25, cwd=folder)
     except subprocess.CalledProcessError:
         # Without free memory on the graphics card Whisper closes: the phrase is transcribed without the card.
-        subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25)
+        subprocess.run([*command, '-ng'], check=True, capture_output=True, timeout=25, cwd=folder)
     return written.read_text(encoding='utf-8', errors='replace').strip()[:1500] if written.is_file() else ''
 
 

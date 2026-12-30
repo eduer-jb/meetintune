@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from meetintune import __version__, cli, i18n, system
 from meetintune.answer import NeedsPermission, Reply
-from meetintune.context import Context
+from meetintune.context import Context, leads_outside
 from meetintune.export import markdown
 from meetintune.meeting import Meeting
 from meetintune.parakeet import FILES, Parakeet
@@ -522,6 +522,61 @@ class ServerTest(unittest.TestCase):
                     self.assertRaises(OSError, Capture.watch)
                 self.assertIn('-iTCP:9876', looked.call_args.args[0])
                 self.assertEqual(opener.return_value.open.call_count, sent)
+
+
+    # What the folder where the panel opens, or the one chosen, may bring
+
+    def test_programs_are_only_taken_from_absolute_folders(self):
+        here = str(self.root)
+        environment = {'PATH': os.pathsep.join(['.', here, '', 'bin'])}
+        system.keep_absolute_path(environment)
+        self.assertEqual(environment['PATH'], here)
+        self.assertEqual(environment['NoDefaultCurrentDirectoryInExePath'], '1')
+
+    @unittest.skipIf(system.NAME == 'windows', 'Windows needs a permission to create links')
+    def test_the_key_and_the_lock_are_not_written_through_a_link(self):
+        outside = self.root / 'outside.txt'
+        outside.write_text('mine')
+        for name in ('access-key', 'sessions.lock'):
+            (self.root / name).symlink_to(outside)
+        key = system.access_key(self.root)
+        self.assertEqual((self.root / 'access-key').read_text(), key)
+        self.assertFalse((self.root / 'access-key').is_symlink())
+        with self.assertRaises(OSError):
+            ProfileLock(self.root / 'sessions.lock').take()
+        self.assertEqual(outside.read_text(), 'mine')
+
+    @unittest.skipIf(system.NAME == 'windows', 'Windows needs a permission to create links')
+    def test_the_projects_are_listed_without_following_links(self):
+        for number in range(60):
+            (self.root / f'project{number}').mkdir()
+        (self.root / 'linked').symlink_to(self.root / 'project1')
+        projects = Context.from_values(self.root).projects()
+        self.assertIn('project1', projects)
+        self.assertNotIn('linked', projects)
+
+    def test_on_windows_the_links_are_checked_without_following_them(self):
+        root, link = str(self.root), str(self.root / 'docs' / 'link')
+        with patch('meetintune.context.os.path.realpath', side_effect=AssertionError('followed')):
+            for written, outside in (('\\\\server\\share', True), ('\\\\?\\UNC\\server\\share', True), (os.path.join('..', '..', 'other'), True),
+                                     (os.path.join('..', 'src'), False), (root, False)):
+                # Away from Windows a path that starts with two bars is a name: only what is really outside is compared.
+                if system.NAME != 'windows' and written.startswith('\\'):
+                    continue
+                with self.subTest(written), patch('meetintune.context.os.readlink', return_value=written):
+                    self.assertEqual(leads_outside(link, root, 'windows'), outside)
+
+    def test_a_path_with_quotes_or_too_long_for_windows(self):
+        self.assertEqual(Context.from_values(f'"{self.root}"').workspace, self.root.resolve())
+        with patch('meetintune.context.NAME', 'windows'), self.assertRaisesRegex(ValueError, 'too long'):
+            Context.from_values('C:/' + 'a' * 300)
+
+    def test_a_folder_picker_left_open_counts_as_cancelled(self):
+        def run(_command, timeout, **_options):
+            self.assertGreaterEqual(timeout, 600)
+            raise subprocess.TimeoutExpired('picker', timeout)
+        for name in ('macos', 'windows', 'linux'):
+            self.assertEqual(system.choose_folder(name, run, lambda program: program), '')
 
 
 if __name__ == '__main__':

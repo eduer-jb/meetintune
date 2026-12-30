@@ -29,13 +29,13 @@ Do not open a public issue. Use **Security → Report a vulnerability** in this 
 ## What you should keep in mind
 
 - **What is said in the meeting reaches the agent.** Any participant can ask a question that the agent will answer by reading the context folder. Choose as context a folder that has no secrets (keys, `.env`, customer data) and do not share the panel's screen if the answers may cite private code.
-- **The detected questions are sent to the agent's provider** (Anthropic, OpenAI, Google, GitHub or the provider you have configured in OpenCode) together with what the agent reads from the folder. The audio and the rest of the transcript are not sent.
+- **The detected questions are sent to the agent's provider** (Anthropic, OpenAI, Google, GitHub or the provider you have configured in OpenCode) together with what the agent reads from the folder. The audio and the rest of the transcript are not sent. Each agent also tells its provider about the place it runs in: Claude Code sends the full path of the folder, which may carry your user name. The panel turns off the branch, the git name and the latest commits that it would add on its own.
 - **Go deeper opens the agent with its tools and with your configuration**, as if you opened it yourself in that folder: it also loads the project's configuration and plugins. The first message contains text transcribed from the meeting, so Claude Code opens in its default permission mode instead of an automatic one, and Codex in read-only mode and with approval. The rules you have already saved in Claude Code (for example, commands you allowed for good) still apply, so not every action asks; inside the conversation you can change it. Antigravity, Copilot and OpenCode open with the mode you have configured: read it before approving anything, and do not use Go deeper with them in automatic mode if you do not trust the meeting.
 - **The Markdown summary and `sessions.json` contain the questions and answers** in plain text. Treat them as meeting notes. The text of an answer comes from the agent: the summary leaves images (`![…](…)`), HTML tags and diagrams (Mermaid, PlantUML) as text so that opening it does not contact another site, but links stay as the agent wrote them, and "Copy answer" copies the answer as is. Look at a link before you follow it.
 
 ## Verify what you download
 
-The panel's guides download models and a program from Hugging Face and GitHub. Check their hash with `shasum -a 256 <file>` before using them. The guides download the current file of each project, not a fixed revision, so a hash that differs means the file changed or is not the one tested. These are the hashes of the files this version was tested with, on macOS arm64; the downloads for Windows, Linux and macOS x64 (the whisper.cpp and sherpa-onnx programs) are not in the table:
+The panel's guides download models and a program from Hugging Face and GitHub. Check their hash before using them: `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux and `Get-FileHash <file>` on Windows. The guides download the current file of each project, not a fixed revision, so a hash that differs means the file changed or is not the one tested. These are the hashes of the files this version was tested with, on macOS arm64; the downloads for Windows, Linux and macOS x64 (the whisper.cpp and sherpa-onnx programs) are not in the table:
 
 | File | SHA-256 |
 |---|---|
@@ -51,7 +51,7 @@ Install the agents only from their official sources (the ones each guide links t
 
 ## Known limits
 
-- The protections were tested with real agents on macOS. On Linux and Windows the automated tests run, but the Codex permissions profile, the isolated OpenCode configuration and the rules of each agent have not been tested with the real agents of those systems.
+- The protections were tested with real agents on macOS and, on Linux and Windows, with Claude Code. There, the automated tests run for the rest, but the Codex permissions profile, the isolated OpenCode configuration and the rules of Antigravity and Copilot have not been tested with the real agents.
 - The read-only and secrets rules were tested with Claude Code 2.1, Codex CLI 0.177, Copilot CLI 1.0, OpenCode 2.5 and Antigravity CLI 1.5. Another version may behave differently.
 - OpenCode takes as its folder the whole repository that git finds. The panel names the context folder as the root (`GIT_WORK_TREE`), so it reads neither the rest of the repository nor the folder that the settings of a downloaded one may name. Checked with OpenCode 2.5.1: a version that ignored that variable would read the whole repository again.
 - The links of the folder are checked before the query with OpenCode, and on a large folder the check is reused for up to a minute. A link that something creates after it, such as a change of branch in the middle of the meeting, is followed.
@@ -67,9 +67,10 @@ Install the agents only from their official sources (the ones each guide links t
 - With `--auto-capture`, the panel only sends the Meeting Transcriber key if whoever is listening on its port is a program of your user.
 - A hard link (not symbolic) to a file outside is not detected as a link that leaves the folder. A cloned repository cannot bring them: only someone with access to your machine and to the file creates them.
 - Up to the first build of 1.0.0, OpenCode kept its own management tools in a query: it could create a worktree of the repository or rename one of its sessions if a file or a question talked it into it. With an agent of yours that allowed everything, it could also write. Checked with OpenCode 2.5.1: now it only gets the tools for reading and, if the session asks for it, searching the web.
-- While a query lasts, the output of the agent is in a temporary file without a name, which the system deletes when it ends. On Windows, a program that an agent leaves running after it ends is not stopped.
+- While a query lasts, the output of the agent is in a temporary file, which the system deletes when it ends: on macOS and Linux it has no name, and on Windows other standard accounts cannot read it. On Windows, a program that an agent leaves running after it ends is not stopped.
 - Only one panel at a time can use the saved sessions. Where the disk does not support locks, as in some network folders, the panel says so and opens anyway: do not open two.
 - The arguments of a program are visible to other accounts on the machine, in the process list. If you share the computer with other accounts, take into account what travels that way:
   - With Copilot and OpenCode, the question and the instructions of the query, while the query lasts.
   - With "Go deeper", whatever the agent, the first message of the conversation: the question, the answer, its source and the code excerpt, for as long as that conversation stays open. The agents take the first message of a conversation only as an argument.
+  - With Claude Code, the words it searches for in the folder and the path of the folder, for an instant.
   - With Whisper, the vocabulary of the session, while each phrase is transcribed. What was said does not appear.

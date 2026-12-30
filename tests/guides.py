@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 PANEL = Path(__file__).resolve().parent.parent / 'meetintune' / 'panel' / 'index.html'
-PLATFORMS = (('macos', 'arm64'), ('macos', 'x64'), ('linux', 'x64'), ('linux', 'arm64'), ('windows', 'x64'))
+PLATFORMS = (('macos', 'arm64'), ('macos', 'x64'), ('linux', 'x64'), ('linux', 'arm64'), ('windows', 'x64'), ('windows', 'arm64'))
 URL = re.compile(r'https://[^\s"\';|]+')
 VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'}
 

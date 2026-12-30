@@ -284,7 +284,7 @@ class MeetInTuneTest(unittest.TestCase):
         def run(command, **_options):
             text = next(heard)
             if text is not None:
-                Path(command[command.index('-of') + 1]).with_suffix('.txt').write_text(text)
+                Path(command[command.index('-of') + 1]).with_suffix('.txt').write_text(text, encoding='utf-8')
             return subprocess.CompletedProcess(command, 0, '', '')
 
         whisper = Whisper(model, 'whisper-cli', vad)
@@ -1245,7 +1245,7 @@ class MeetInTuneTest(unittest.TestCase):
         commented.mkdir()
         second.mkdir()
         (commented / 'opencode.jsonc').write_text('{\n  // el modelo\n  "model": "local/modelo", /* y su\n dirección */\n'
-                                                  '  "url": "http://127.0.0.1:1234/v1",\n}')
+                                                  '  "url": "http://127.0.0.1:1234/v1",\n}', encoding='utf-8')
         prepare(second, commented)
         kept = json.loads((second / 'opencode/opencode.json').read_text())
         self.assertEqual((kept['model'], kept['url']), ('local/modelo', 'http://127.0.0.1:1234/v1'))
@@ -1483,7 +1483,9 @@ class MeetInTuneTest(unittest.TestCase):
         self.assertIn('Read(**/.ssh/**)', denied)
         with patch('meetintune.claude.run_agent', return_value=subprocess.CompletedProcess([], 0, answer, '')) as call:
             Claude('claude').ask(Context.from_values(self.root, allow=['secrets']), '¿Cuál es la clave?')
-        self.assertNotIn('--settings', call.call_args.args[0])
+        command = call.call_args.args[0]
+        # Not the branch nor the commits either, which Claude Code would add on its own.
+        self.assertEqual(json.loads(command[command.index('--settings') + 1]), {'includeGitInstructions': False})
 
         # The whole home folder or the disk ask for their permission instead of being forbidden.
         for folder in (Path.home(), Path('/')):
@@ -1600,7 +1602,7 @@ class MeetInTuneTest(unittest.TestCase):
 
     def test_reads_complete_lines_and_recognizes_the_end_event(self):
         path = self.root / 'demo_live.jsonl'
-        path.write_text('{"type":"final","text":"¿Qué cubre la flag?"}')
+        path.write_text('{"type":"final","text":"¿Qué cubre la flag?"}', encoding='utf-8')
         transcript = Transcript(0, path)
         self.assertEqual(transcript.read(), [])
         with path.open('a') as handle:

@@ -153,6 +153,22 @@ def needs_extensions(context, agent, name):
                                 'permissions, or choose another agent.', agent=name, found=found))
 
 
+def leads_outside(link, root, name=None):
+    """Whether a link of the folder leads out of it. On Windows it is read and not followed: following one to a server signs in to it."""
+    if (name or NAME) != 'windows':
+        target = os.path.realpath(link)
+    else:
+        # The links it may go through are in the folder too, so each one is checked on its own.
+        try:
+            written = os.readlink(link)
+        except OSError:
+            return True
+        written = written[4:] if re.match(r'\\\\\?\\[A-Za-z]:', written) else written
+        target = os.path.normpath(os.path.join(os.path.dirname(link), written))
+    target, root = os.path.normcase(target), os.path.normcase(root)
+    return target != root and not target.startswith(root + os.sep)
+
+
 def escaping_link(workspace, ttl=None):
     """First symbolic link of the folder that points outside it; None if there is none; '' if it is too large.
 
@@ -177,8 +193,7 @@ def escaping_link(workspace, ttl=None):
             seen += 1
             # On Windows a directory junction leads outside just like a symbolic link.
             if entry.is_symlink() or getattr(entry, 'is_junction', bool)():
-                target = os.path.realpath(entry.path)
-                if target != root and not target.startswith(root + os.sep):
+                if leads_outside(entry.path, root):
                     found = os.path.relpath(entry.path, workspace).replace(os.sep, '/')
                     break
             elif entry.is_dir(follow_symlinks=False):
@@ -224,6 +239,16 @@ def beyond_a_project(path, home):
     # A system folder, what is inside it, or one that contains it (`/private` contains `/private/etc`).
     return any(identity(folder) in chain or chain[0] in [identity(parent) for parent in folder.parents]
                for folder in SYSTEM)
+
+
+# Characters of a folder path that Windows does not let a program start in.
+LONGEST = 258
+
+
+def unquoted(path):
+    """The path without the quotes around it that the file explorer of Windows adds when copying it."""
+    path = path.strip()
+    return path[1:-1] if len(path) > 2 and path[0] == path[-1] and path[0] in '"\'' else path
 
 
 def check_speech(language, vocabulary):
@@ -272,6 +297,10 @@ class Context:
             workspace, name = empty, 'web'
         if not isinstance(workspace, (str, Path)) or not str(workspace).strip():
             raise ValueError(t('Choose a context folder.'))
+        if isinstance(workspace, str):
+            workspace = unquoted(workspace)
+            if NAME == 'windows' and len(workspace) >= LONGEST:
+                raise ValueError(t('That path is too long for the programs of Windows. Choose a folder with a shorter path.'))
         try:
             path = Path(workspace).expanduser().resolve()
             found = path.is_dir()
@@ -321,8 +350,10 @@ class Context:
         if self.sources == 'web':
             return []
         try:
-            names = sorted(entry.name for entry in self.workspace.iterdir()
-                           if entry.is_dir() and not entry.name.startswith('.'))
+            # Without following links: on Windows, one of the folder may lead to a server, and looking at it connects to it.
+            with os.scandir(self.workspace) as entries:
+                names = sorted(entry.name for entry in entries
+                               if entry.is_dir(follow_symlinks=False) and not entry.name.startswith('.'))
         except OSError:
             return []
         if len(names) <= MAX_PROJECTS:
