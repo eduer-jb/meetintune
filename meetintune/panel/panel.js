@@ -1,5 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const canvas = $('waveform');
+const stillThere = $('still-there');
+let asked = null;  // The state the question was last drawn from.
+let leavesAt = 0;
+let countdown = null;
+let pageTitle = '';
 const graph = canvas.getContext('2d');
 const sessionList = $('session-list');
 const workspace = $('workspace');
@@ -466,11 +471,45 @@ function render() {
     : t('Choose a folder or "Web only" so {agent} can answer. Meanwhile you can test the detection.', { agent: agentName })));
   $('connection-message').hidden = !state.message || !questions.length;
   write('connection-message', state.message || '');
+  askStillThere();
   if (!mic.active && state.input === 'meeting' && state.lastText) {
     micStatus(t('Last question detected in the meeting'));
     write('speech-text', state.lastText);
   }
   drawSignal();
+}
+
+// The local process counts the minute and stops the listening: a tab in the background may not get to.
+function askStillThere() {
+  if (state === asked) return;
+  asked = state;
+  const left = connected && state.state === 'running' ? state.stillThere ?? null : null;
+  if (left === null) {
+    clearInterval(countdown);
+    countdown = null;
+    if (stillThere.open) stillThere.close();
+    if (pageTitle) document.title = pageTitle;
+    pageTitle = '';
+    return;
+  }
+  leavesAt = Date.now() + left * 1000;
+  if (!stillThere.open) stillThere.showModal();
+  if (!countdown) {
+    pageTitle = document.title;
+    document.title = t('Are you still there?');
+    countdown = setInterval(countDown, 1000);
+  }
+  countDown();
+}
+
+function countDown() {
+  const left = Math.max(0, Math.ceil((leavesAt - Date.now()) / 1000));
+  write('still-there-seconds', String(left));
+  stillThere.style.setProperty('--left', left);
+}
+
+function stay() {
+  return run(async () => { state = await api('/api/listen', { action: 'stay' }); }, (error) => { state.message = error.message; });
 }
 
 function drawSignal() {
@@ -1051,6 +1090,12 @@ $('toggle').addEventListener('click', () => listen('microphone'));
 $('meeting-start').addEventListener('click', () => listen('meeting'));
 $('transcriber-start').addEventListener('click', () => control('start'));
 $('pause').addEventListener('click', () => control(state.state === 'paused' ? 'resume' : 'pause'));
+$('stay').addEventListener('click', stay);
+$('leave').addEventListener('click', () => control('stop'));
+stillThere.addEventListener('cancel', (event) => {  // Escape: whoever pressed it is there.
+  event.preventDefault();
+  stay();
+});
 $('stop').addEventListener('click', () => state.state !== 'idle' ? control('stop') : mic.stop(t('Listening stopped.')));
 window.addEventListener('pagehide', () => {
   // Also while the browser asks for the microphone: the local process is already listening.

@@ -96,6 +96,8 @@ class Element {
   get shown() { return this.isConnected && !this.closest('[hidden]'); }
   focus() { if (this.shown && !this.disabled) this.page.moveFocus(this); }
   select() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0 }; }
   scrollIntoView() { this.page.scrolls++; }
   getContext() { return new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }); }

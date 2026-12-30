@@ -141,6 +141,8 @@ Cada tarjeta se puede plegar, copiar, eliminar o continuar en la terminal con **
 
 La primera vez que usas **Profundizar** en una carpeta, Claude Code pregunta si confías en ella. Lee la pregunta y elige que sí, si el proyecto es tuyo: con la opción que viene marcada, se cierra.
 
+Si pasa una hora sin oír ni una palabra mientras el panel escucha, pregunta **¿Sigues ahí?** y te da un minuto para responder. Sin respuesta, la escucha se detiene.
+
 ## Gasto de tokens
 
 Escuchar y transcribir no gastan tokens. Cada pregunta detectada, en cambio, es una consulta completa al agente, de decenas de miles de tokens, aunque sea una pregunta de conversación que nada tiene que ver con el proyecto. El total de cada sesión aparece en la lista de sesiones. Detén la escucha cuando la reunión no trate del proyecto.

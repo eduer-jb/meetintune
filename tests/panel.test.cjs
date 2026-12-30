@@ -14,6 +14,7 @@ function local({ contexts = [null], questions = [], agents = AGENTS } = {}) {
   const server = { sessions, active: sessions[0], agents, listening: 'idle', generation: 0, calls: [], down: false };
   server.snapshot = () => ({
     state: server.listening, generation: server.generation, seconds: 0, input: 'microphone', message: '', lastText: '', system: 'macos', arch: 'arm64',
+    stillThere: server.stillThere ?? null,
     session: server.active.id, context: server.active.context, questions: server.active.questions, agents: server.agents, web: ['claude', 'codex'],
     sessions: sessions.map(({ id, name, context, questions: asked }) => ({ id, name, questions: asked.length, tokens: null, agent: context?.agent || null, folder: '', sources: null })),
     microphoneReady: true, transcription: { ready: true, engines: [] }, build: '1'
@@ -36,7 +37,10 @@ function local({ contexts = [null], questions = [], agents = AGENTS } = {}) {
       if (body.action === 'delete') server.active.questions = asked.filter(({ id }) => id !== body.id);
       if (body.action === 'ask') Object.assign(asked.find(({ id }) => id === body.id), { status: 'queued' });
     }
-    if (path === '/api/listen') server.listening = body.action === 'start' ? (server.generation++, 'running') : 'idle';
+    if (path === '/api/listen') {
+      if (body.action !== 'stay') server.listening = body.action === 'start' ? (server.generation++, 'running') : 'idle';
+      server.stillThere = null;
+    }
     return server.snapshot();
   };
   return server;
@@ -334,4 +338,28 @@ test('a long path without spaces breaks instead of widening the page, and an exc
   assert.match(styles, /\.suggestion h3, \.suggestion p \{ overflow-wrap: anywhere; \}/);
   assert.match(styles, /\.session-edit p \{[^}]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.evidence p \{[^}]*white-space: pre-wrap;/);
+});
+
+test('after an hour without a word the panel asks, counts the minute and closes with the answer', async () => {
+  const server = local({ contexts: [CONTEXT] });
+  const page = await open(server.answer);
+  const dialog = page.$('#still-there');
+  server.listening = 'running';
+  await page.refresh();
+  assert.equal(dialog.open, false);
+  server.stillThere = 42;
+  await page.refresh();
+  assert.deepEqual([dialog.open, page.$('#still-there-seconds').textContent], [true, '42']);
+  await page.click(page.$('#stay'));
+  assert.deepEqual([dialog.open, server.listening, server.calls.at(-1)], [false, 'running', { path: '/api/listen', action: 'stay' }]);
+  // Escape is an answer too: whoever pressed it is there.
+  server.stillThere = 30;
+  await page.refresh();
+  assert.equal(dialog.dispatch('cancel').defaultPrevented, true);
+  await page.refresh();
+  assert.deepEqual([dialog.open, server.listening], [false, 'running']);
+  server.stillThere = 30;
+  await page.refresh();
+  await page.click(page.$('#leave'));
+  assert.deepEqual([dialog.open, server.listening], [false, 'idle']);
 });

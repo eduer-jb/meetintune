@@ -334,6 +334,18 @@
         <a href="https://github.com/eduer-jb/meetintune/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n>Security</a></p>
     </div>
   </footer>
+  <dialog id="still-there" class="still-there" role="alertdialog" aria-labelledby="still-there-title" aria-describedby="still-there-text">
+    <div class="countdown" aria-hidden="true">
+      <svg viewBox="0 0 88 88" width="88" height="88" fill="none" stroke-width="5"><circle class="countdown-track" cx="44" cy="44" r="40"/><circle class="countdown-left" cx="44" cy="44" r="40" pathLength="60"/></svg>
+      <span id="still-there-seconds"></span>
+    </div>
+    <h2 id="still-there-title" data-i18n>Are you still there?</h2>
+    <p id="still-there-text" data-i18n>An hour went by without hearing a word. If you do not answer in a minute, listening stops on its own.</p>
+    <div class="still-there-actions">
+      <button type="button" class="button primary" id="stay" autofocus data-i18n>I am still here</button>
+      <button type="button" class="button secondary" id="leave" data-i18n>Stop listening</button>
+    </div>
+  </dialog>
   <template id="session-item">
     <li class="session-item">
       <button type="button" class="session-row">

@@ -266,7 +266,7 @@ def handler_for(meeting, whisper, log_phrases=False, key=None, entry=None):
                 elif self.path == '/api/listen':
                     action = values.get('action')
                     source = values.get('source', 'meeting')
-                    if action not in ('start', 'pause', 'resume', 'stop') or source not in ('meeting', 'microphone'):
+                    if action not in ('start', 'pause', 'resume', 'stop', 'stay') or source not in ('meeting', 'microphone'):
                         raise ValueError(t('Invalid listening control.'))
                     self.json_reply(meeting.command(action, source, values.get('session'), values.get('language'),
                                                     values.get('vocabulary')))

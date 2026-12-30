@@ -41,6 +41,10 @@ LEFT_ON_STOP = 10
 TOO_MANY = N_('Not asked: the panel already asked 60 questions on its own in the last hour. Press Ask to send this one.')
 # Seconds without audio after which a microphone that stopped is done: its last phrases are sent one after another.
 LAST_PHRASES = 5
+# Seconds listening without a word after which the panel asks whether somebody is still there, and those it waits for an answer.
+SILENCE = 3600
+STILL_THERE = 60
+NOBODY = N_('Listening stopped on its own: an hour went by without a word and nobody answered.')
 # What the person can send to the agent by hand: what was not asked, and what got no answer.
 ASKABLE = ('held', 'detected', 'no_answer', 'timeout', 'error')
 
@@ -94,6 +98,8 @@ class Meeting:
         self.seconds = 0.0
         self.started = 0.0
         self.generation = 0
+        self.last_word = 0.0  # When something was last heard while listening, or when listening started.
+        self.asked_there = None  # Since when the panel asks whether somebody is still there.
         self.transcript = None
         self.file_transcript = None
         self.inbox = deque(maxlen=24)
@@ -128,6 +134,8 @@ class Meeting:
         message = self.message or (self.missing_locked() if self.session.missing else '')
         return {'live': context is not None, 'context': context, 'state': self.state,
                 'generation': self.generation, 'seconds': seconds, 'input': self.source,
+                # Seconds left to say that somebody is still there; None while nobody has to.
+                'stillThere': None if self.asked_there is None else max(0, STILL_THERE - (time.monotonic() - self.asked_there)),
                 'processing': bool(self.reviewing.intersection(self.questions)),
                 'lastText': self.last_text, 'message': ' '.join(filter(None, (t(self.unsaved), retold(message)))),
                 'questions': [{**question.public(), 'note': retold(question.note)} for question in reversed(self.questions.values())],
@@ -342,8 +350,11 @@ class Meeting:
                 self.start_locked(source)
             elif action == 'pause' and self.state == 'running':
                 self.pause_locked(t('Analysis paused.'))
+            elif action == 'stay' and self.state == 'running':
+                self.heard_something_locked()
             elif action == 'resume' and self.state == 'paused':
                 self.started = time.monotonic()
+                self.heard_something_locked()
                 self.state = 'running'
                 self.message = t('Listening again.')
             elif action == 'stop' and self.state != 'idle':
@@ -373,6 +384,7 @@ class Meeting:
         self.inbox.clear()
         self.started = time.monotonic()
         self.state = 'running'
+        self.heard_something_locked()
         if source == 'meeting':
             if self.transcript_path:
                 # After stopping and listening again, the file is still where it was: rereading it would duplicate the history.
@@ -409,6 +421,8 @@ class Meeting:
         """`start` and `end`: seconds of the recording between which there is voice."""
         with self.lock:
             heard = self.heard_locked(generation)
+            if text.strip() and heard.stopped is None:
+                self.heard_something_locked()
             questions = heard.fragments.scan(text, heard.language, start, end)
             self.ask_heard_locked(heard, questions)
             return {'text': questions[-1] if questions else '', 'continuation': bool(heard.fragments.pending)}
@@ -437,13 +451,29 @@ class Meeting:
             elif not heard.transcribing:
                 self.ask_heard_locked(heard, heard.fragments.expired())
 
+    def heard_something_locked(self):
+        self.last_word, self.asked_there = time.monotonic(), None
+
+    def watch_silence_locked(self):
+        """Listening forgotten on is stopped: first the panel asks, and it always waits the whole minute for the answer."""
+        now = time.monotonic()
+        if self.state != 'running' or any(heard.transcribing for heard in self.heard.values()):
+            return
+        if self.asked_there is None:
+            if now - self.last_word >= SILENCE:
+                self.asked_there = now
+        elif now - self.asked_there >= STILL_THERE:
+            self.finish_locked(t(NOBODY))
+
     def pause_locked(self, message):
         self.seconds += time.monotonic() - self.started
         self.state = 'paused'
+        self.asked_there = None
         self.inbox.clear()
         self.message = message
 
     def finish_locked(self, message):
+        self.asked_there = None
         if self.state == 'running':
             self.seconds += time.monotonic() - self.started
             self.read_the_last_locked()
@@ -478,6 +508,7 @@ class Meeting:
                 self.settle_heard_locked()
                 if self.state != 'idle':
                     self.read_questions_locked()
+                self.watch_silence_locked()
                 self.take_in_locked()
                 # What was already heard is asked even while listening is paused: the pause stops hearing, not answering.
                 while self.pending and len(self.reviewing) < 2:
@@ -501,6 +532,8 @@ class Meeting:
         except OSError:
             self.finish_locked(t('The transcript is no longer available.'))
             return
+        if self.transcript and any(str(event.get('text') or '').strip() for event in events):
+            self.heard_something_locked()
         self.inbox.clear()
         self.unread.extend((event, self.session, self.transcript) for event in events
                            if self.state != 'paused' or event.get('type') == 'end')

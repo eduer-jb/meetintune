@@ -141,6 +141,8 @@ Each card can be collapsed, copied, deleted or continued in Terminal with **Go d
 
 The first time you use **Go deeper** in a folder, Claude Code asks whether you trust it. Read the question and choose yes if the project is yours: with the option that comes selected, it closes.
 
+If an hour goes by without a word while the panel listens, it asks **Are you still there?** and gives you a minute to answer. Without an answer, listening stops.
+
 ## Token spend
 
 Listening and transcribing spend no tokens. Each detected question, however, is a full query to the agent, of tens of thousands of tokens, even if it is a conversational question that has nothing to do with the project. The total of each session appears in the session list. Stop listening when the meeting is not about the project.
