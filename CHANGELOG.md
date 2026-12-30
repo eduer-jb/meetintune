@@ -4,8 +4,9 @@ Versions follow [SemVer](https://semver.org/). Before 1.0.0, a minor version cou
 
 ## Unreleased
 
-What the tests on real Linux and Windows computers found.
+What the tests on real Linux and Windows computers found, and a notice for listening forgotten on.
 
+- **"Are you still there?"** After an hour of listening without a word, the panel asks and waits a minute. Without an answer, listening stops on its own.
 - **On Windows, a user name with an accent or an "ñ" no longer leaves the panel without transcription.** Whisper closed when the path of its model had one.
 - **The linked conversation counts as evidence.** An answer that was only in it, and in no file, came back as "no evidence" with the smallest Claude model.
 - **A question nobody asked no longer appears.** With Whisper small, a phrase in another language than the one of the meeting could come out as a question of the hint that Whisper receives.

@@ -400,6 +400,66 @@ class AudioTest(unittest.TestCase):
         self.assertEqual(again.read(), [])
 
 
+    # Listening forgotten on
+
+    def test_an_hour_without_a_word_asks_and_then_stops(self):
+        meeting = self.meeting('daily')
+        start = meeting.command('start', 'microphone')
+        self.assertIsNone(start['stillThere'])
+        with meeting.lock:
+            meeting.last_word -= 3599
+            meeting.watch_silence_locked()
+            self.assertIsNone(meeting.asked_there)
+            meeting.last_word -= 1
+            meeting.watch_silence_locked()
+        self.assertAlmostEqual(meeting.snapshot()['stillThere'], 60, delta=2)
+        # The answer, and any word that is heard, start the hour again.
+        self.assertIsNone(meeting.command('stay')['stillThere'])
+        with meeting.lock:
+            meeting.last_word -= 3600
+            meeting.watch_silence_locked()
+        meeting.accept_mic_text(start['generation'], 'Good morning.')
+        self.assertIsNone(meeting.snapshot()['stillThere'])
+        with meeting.lock:
+            meeting.last_word -= 3600
+            meeting.watch_silence_locked()
+            meeting.asked_there -= 60
+            meeting.watch_silence_locked()
+        stopped = meeting.snapshot()
+        self.assertEqual((stopped['state'], stopped['stillThere']), ('idle', None))
+        self.assertIn('an hour went by without a word', stopped['message'])
+
+    def test_a_pause_or_a_phrase_being_transcribed_is_not_silence(self):
+        meeting = self.meeting('daily')
+        generation = meeting.command('start', 'microphone')['generation']
+        with meeting.transcribing(generation), meeting.lock:
+            meeting.last_word -= 3600
+            meeting.watch_silence_locked()
+            self.assertIsNone(meeting.asked_there)
+        meeting.accept_mic_text(generation, '')  # Noise: no word was heard.
+        with meeting.lock:
+            meeting.watch_silence_locked()
+            self.assertIsNotNone(meeting.asked_there)
+        meeting.command('stop')
+        path = self.root / 'call_live.jsonl'
+        path.write_text('', encoding='utf-8')
+        meeting = self.meeting('review', transcript_path=path)
+        meeting.command('start', 'meeting')
+        with meeting.lock:
+            meeting.last_word -= 3600
+            meeting.watch_silence_locked()
+        self.assertIsNone(meeting.command('pause')['stillThere'])
+        with meeting.lock:
+            meeting.watch_silence_locked()
+        self.assertEqual(meeting.snapshot()['state'], 'paused')
+        self.assertIsNone(meeting.command('resume')['stillThere'])
+        with meeting.lock:
+            meeting.last_word -= 3600
+            meeting.watch_silence_locked()
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(json.dumps({'type': 'final', 'text': 'Good morning.'}) + '\n')
+        self.wait_for(lambda: meeting.snapshot()['stillThere'] is None)
+
     def test_reads_the_transcript_once_more_on_stopping(self):
         path = self.root / 'call_live.jsonl'
         path.write_text('', encoding='utf-8')
