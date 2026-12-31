@@ -165,8 +165,16 @@ def leads_outside(link, root, name=None):
             return True
         written = written[4:] if re.match(r'\\\\\?\\[A-Za-z]:', written) else written
         target = os.path.normpath(os.path.join(os.path.dirname(link), written))
-    target, root = os.path.normcase(target), os.path.normcase(root)
-    return target != root and not target.startswith(root + os.sep)
+    inside = os.path.normcase(root)
+    if os.path.normcase(target) == inside or os.path.normcase(target).startswith(inside + os.sep):
+        return False
+    if (name or NAME) != 'windows' or target.startswith('\\\\'):
+        return True
+    # The same folder may be written in its short form (C:\Users\ANAMAR~1): from the disk down, so nothing past the folder is opened.
+    try:
+        return not any(os.path.samefile(above, root) for above in [*reversed(Path(target).parents), target])
+    except OSError:
+        return True
 
 
 def escaping_link(workspace, ttl=None):

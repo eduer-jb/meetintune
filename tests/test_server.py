@@ -566,8 +566,18 @@ class ServerTest(unittest.TestCase):
                 with self.subTest(written), patch('meetintune.context.os.readlink', return_value=written):
                     self.assertEqual(leads_outside(link, root, 'windows'), outside)
 
+    @unittest.skipIf(system.NAME == 'windows', 'Windows needs a permission to create links')
+    def test_on_windows_a_link_inside_the_folder_may_be_written_in_another_form(self):
+        project = self.root / 'project'
+        (project / 'src').mkdir(parents=True)
+        short = self.root / 'PROJEC~1'  # Another name of the same folder, like the short ones of Windows.
+        short.symlink_to(project)
+        for written, outside in ((short / 'src', False), (short, False), (self.root, True), (self.root / 'missing', True)):
+            with self.subTest(written), patch('meetintune.context.os.readlink', return_value=str(written)):
+                self.assertEqual(leads_outside(str(project / 'link'), str(project), 'windows'), outside)
+
     def test_a_path_with_quotes_or_too_long_for_windows(self):
-        self.assertEqual(Context.from_values(f'"{self.root}"').workspace, self.root.resolve())
+        self.assertEqual(self.context(f'"{self.folder}"').workspace, self.folder)
         with patch('meetintune.context.NAME', 'windows'), self.assertRaisesRegex(ValueError, 'too long'):
             Context.from_values('C:/' + 'a' * 300)
 
